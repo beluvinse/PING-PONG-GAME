@@ -14,7 +14,7 @@ using UnityEngine;
 /// </summary>
 public class PaletteSkin : MonoBehaviour
 {
-    private const string ATLAS_NAME = "low poly vhs textures";
+    private const string ATLAS_NAME = "low poly vhs textures 2";
     private const int GRID = 8;
     private const int CELL = 16;
 
@@ -27,40 +27,33 @@ public class PaletteSkin : MonoBehaviour
         public Color color;
     }
 
-    // Original atlas, sampled cell by cell. Row 0 is the top row of the PNG.
-    private static readonly string[] OriginalPalette =
-    {
-        "B23737 E68627 E9E11F 6BB96C 4A79B8 7660AA 70553C 1D1712",
-        "883131 C07021 B6B016 579458 3A5E8D 5A4981 4A3929 323232",
-        "552020 90551A 8C8710 3F6B40 2D476B 3D3256 31261D 6B6B6B",
-        "F88FA9 F4B176 FEFFC7 C6EDCD 9FC4EB C5BBDD C8B8A9 B9B9B9",
-        "AAE1E6 7CC3C9 4E8A8F E397EA AA70B0 78856B C2CDB8 FFFFFF",
-        "FFFFFF FFFFFF FFFFFF FFFFFF FFFFFF FFFFFF FFFFFF FFFFFF",
-        "FFFFFF FFFFFF FFFFFF FFFFFF FFFFFF FFFFFF FFFFFF FFFFFF",
-        "FFFFFF FFFFFF FFFFFF FFFFFF FFFFFF FFFFFF FFFFFF FFFFFF"
-    };
-
     [Header("Palette overrides (column, row) into the 8x8 atlas")]
     [SerializeField]
     private SwatchOverride[] _overrides =
     {
         // Table: green -> soft blue. Complements the warm peach floor of the
         // background and makes the white ball read much better.
-        MakeOverride("Table top",       3, 0, "4E90C2"),
-        MakeOverride("Table mid",       3, 1, "3C74A0"),
-        MakeOverride("Table edge",      3, 2, "2C5578"),
+        // Net, court lines and legs: lilac / violet, from the arcade palette.
+        MakeOverride("Court lines",     2, 3, "EDE7F7"),
+        MakeOverride("Lines light",     7, 0, "EDE7F7"),
+        MakeOverride("Lines mid",       7, 1, "8E80C9"),
+        MakeOverride("Lines dark",      7, 2, "3D2C85"),
+
+        MakeOverride("Table top",       3, 0, "4A32B0"),
+        MakeOverride("Table mid",       3, 1, "4A32B0"),
+        MakeOverride("Table edge",      3, 2, "3B2A82"),
 
         // Opponent paddle: blue -> deep indigo, so it stays cool/"AI coloured"
         // but separates from the now-blue table.
-        MakeOverride("AI paddle light", 4, 0, "5A5490"),
-        MakeOverride("AI paddle mid",   4, 1, "413A6B"),
-        MakeOverride("AI paddle dark",  4, 2, "2C2749"),
+        MakeOverride("AI paddle light", 4, 0, "2FD8E0"),
+        MakeOverride("AI paddle mid",   4, 1, "25B9C0"),
+        MakeOverride("AI paddle dark",  4, 2, "1A8F96"),
 
         // Player paddle: dark maroon -> warm coral red, matching the sunlit
         // background and popping against the blue table.
-        MakeOverride("Player paddle light", 0, 0, "D9534A"),
-        MakeOverride("Player paddle mid",   0, 1, "B03F3A"),
-        MakeOverride("Player paddle dark",  0, 2, "7C2A2A")
+        MakeOverride("Player paddle light", 0, 0, "FF5A4F"),
+        MakeOverride("Player paddle mid",   0, 1, "FF5A4F"),
+        MakeOverride("Player paddle dark",  0, 2, "FF5A4F")
     };
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -72,7 +65,9 @@ public class PaletteSkin : MonoBehaviour
 
     private void Start()
     {
-        var atlas = BuildAtlas();
+        var source = FindSourceAtlas();
+        if (source == null) { Debug.LogWarning($"PaletteSkin: texture '{ATLAS_NAME}' not found - colors unchanged."); return; }
+        var atlas = BuildAtlas(source);
         var applied = 0;
 
         foreach (var renderer in FindObjectsOfType<Renderer>(true))
@@ -94,7 +89,36 @@ public class PaletteSkin : MonoBehaviour
             Debug.LogWarning($"PaletteSkin: no material using '{ATLAS_NAME}' found - colors unchanged.");
     }
 
-    private Texture2D BuildAtlas()
+    private static Texture FindSourceAtlas()
+    {
+        foreach (var renderer in FindObjectsOfType<Renderer>(true))
+            foreach (var material in renderer.sharedMaterials)
+                if (material != null && (material.HasProperty("_BaseMap") || material.HasProperty("_MainTex"))
+                    && material.mainTexture != null && material.mainTexture.name == ATLAS_NAME)
+                    return material.mainTexture;
+        return null;
+    }
+
+    // The art team may repaint the atlas, so the base colours come from the real texture.
+    private static Color32[] ReadCellColors(Texture source)
+    {
+        var rt = RenderTexture.GetTemporary(GRID, GRID, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+        var previousFilter = source.filterMode;
+        source.filterMode = FilterMode.Point;
+        Graphics.Blit(source, rt);
+        source.filterMode = previousFilter;
+        var previous = RenderTexture.active;
+        RenderTexture.active = rt;
+        var read = new Texture2D(GRID, GRID, TextureFormat.RGBA32, false);
+        read.ReadPixels(new Rect(0, 0, GRID, GRID), 0, 0);
+        RenderTexture.active = previous;
+        RenderTexture.ReleaseTemporary(rt);
+        var pixels = read.GetPixels32();
+        Destroy(read);
+        return pixels;
+    }
+
+    private Texture2D BuildAtlas(Texture source)
     {
         var size = GRID * CELL;
         var atlas = new Texture2D(size, size, TextureFormat.RGBA32, false)
@@ -104,7 +128,7 @@ public class PaletteSkin : MonoBehaviour
             wrapMode = TextureWrapMode.Clamp
         };
 
-        var colors = BuildPalette();
+        var colors = BuildPalette(ReadCellColors(source));
         var pixels = new Color32[size * size];
 
         for (var row = 0; row < GRID; row++)
@@ -131,16 +155,14 @@ public class PaletteSkin : MonoBehaviour
         return atlas;
     }
 
-    private Color[,] BuildPalette()
+    private Color[,] BuildPalette(Color32[] cells)
     {
         var colors = new Color[GRID, GRID];
 
+        // Row 0 of the PNG is the top row; Texture2D pixel rows grow upward.
         for (var row = 0; row < GRID; row++)
-        {
-            var cells = OriginalPalette[row].Split(' ');
             for (var column = 0; column < GRID; column++)
-                colors[row, column] = ParseHex(cells[column]);
-        }
+                colors[row, column] = cells[(GRID - 1 - row) * GRID + column];
 
         foreach (var swatch in _overrides)
         {

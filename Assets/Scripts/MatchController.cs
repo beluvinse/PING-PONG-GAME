@@ -21,6 +21,9 @@ public class MatchController : MonoBehaviour
     public Side lastBounceSide;
     public int servesDone;
 
+    /// <summary>First to this many points, and two clear once both are one short of it.</summary>
+    public const int POINTS_TO_WIN = 5;
+
     public Action<Side> OnPointWon;
     public Action<Side> OnServerAnnounced;
     public Action<bool> OnBallServed;
@@ -43,6 +46,11 @@ public class MatchController : MonoBehaviour
     [SerializeField] private StartCountdown _startCountdown;
     [Tooltip("Pause between a serve being announced and the ball being placed.")]
     [SerializeField] private float _serveDelay = 3f;
+    [Tooltip("Pause between the winning point and the end screen being asked for. UIManager waits a little longer on top of this, to let the last score land.")]
+    [SerializeField] private float _matchOverDelay = 0.3f;
+
+    /// <summary>How long the match sits on the winning point before the end screen is called for.</summary>
+    public float MatchOverDelay => _matchOverDelay;
 
     /// <summary>False leaves the old Play/Quit panel up instead of serving.</summary>
     public bool AutoStart => _autoStart;
@@ -127,7 +135,7 @@ public class MatchController : MonoBehaviour
     public bool CanHit(Side side)
     {
         if (!ballServed && !isServeReady) return false;
-        if (!ballServed) return true;
+        if (!ballServed) return IsServer(side);       // the other paddle cannot steal the serve
         if (side == lastHitter) return false;
         if (!ballBounced) return false;
         if (lastBounceSide != side) return false;
@@ -168,11 +176,10 @@ public class MatchController : MonoBehaviour
 
     public bool IsMatchOver()
     {
-        const int pointsToWin = 5;
 
-        var playerReached = playerScore >= pointsToWin;
+        var playerReached = playerScore >= POINTS_TO_WIN;
 
-        var aiReached = aiScore >= pointsToWin;
+        var aiReached = aiScore >= POINTS_TO_WIN;
 
         if (!playerReached && !aiReached)
             return false;
@@ -188,10 +195,11 @@ public class MatchController : MonoBehaviour
             OnMatchPoint?.Invoke();
     }
     
-    private bool IsMatchPoint(int myScore, int opponentScore)
-    {
-        if (myScore < 4) return false;
-        if (myScore == 4 && opponentScore < 4) return true;
-        return myScore == opponentScore + 1;
-    }
+    /// <summary>
+    /// True when one more point would end the match for that side - the same test
+    /// <see cref="IsMatchOver"/> makes, asked one point ahead. It covers 4-2 as
+    /// much as 5-4, and says no at 4-4, where winning still takes two.
+    /// </summary>
+    public bool IsMatchPoint(int myScore, int opponentScore) =>
+        myScore + 1 >= POINTS_TO_WIN && myScore + 1 - opponentScore >= 2;
 }

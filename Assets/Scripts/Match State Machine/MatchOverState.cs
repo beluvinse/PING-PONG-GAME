@@ -9,6 +9,6 @@ public class MatchOverState : BaseMatchState
 
     public override void Enter()
     {
-        Match.StartDelay(2f, () => Match.OnMatchOver?.Invoke(winner));
+        Match.StartDelay(Match.MatchOverDelay, () => Match.OnMatchOver?.Invoke(winner));
     }
 }

@@ -87,6 +87,13 @@ public static class AudioSetup
                 entry.minInterval = 0.03f;
                 break;
 
+            case SoundId.PaddleGrab:
+            case SoundId.PaddleRelease:
+                entry.volume = 0.55f;                        // a handling noise, not an event
+                entry.pitch = new Vector2(0.96f, 1.04f);
+                entry.minInterval = 0.05f;                   // clicking about must not rattle
+                break;
+
             case SoundId.PaddleHit:
                 entry.volume = 1f;
                 entry.pitch = new Vector2(0.94f, 1.06f);     // the widest spread: it fires the most

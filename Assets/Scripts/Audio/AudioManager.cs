@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using DG.Tweening;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 /// <summary>
 /// The one place that plays sound.
@@ -30,6 +31,7 @@ public class AudioManager : MonoBehaviour
 
     private SoundBank _bank;
     private AudioSource _music;
+    private float _musicLevel = 1f;
     private AudioSource[] _voices;
     private int _oldest;
     private readonly Dictionary<SoundId, float> _lastPlayed = new Dictionary<SoundId, float>();
@@ -76,6 +78,11 @@ public class AudioManager : MonoBehaviour
         _music.spatialBlend = 0f;
         _music.ignoreListenerPause = true;                  // a paused game still has music
         GameOptions.Changed += ApplyMusicVolume;
+        SceneManager.sceneLoaded += OnSceneLoaded;
+
+        // The scene that is already open when the manager is built gets its level
+        // straight away: starting in the middle of a match should not open loud.
+        if (_bank != null) _musicLevel = _bank.MusicLevelFor(SceneManager.GetActiveScene().name);
 
         // One AudioSource per voice: PlayOneShot shares the source's pitch, so
         // separate sources are what makes per-sound pitch spread possible.
@@ -118,7 +125,29 @@ public class AudioManager : MonoBehaviour
     }
 
     /// <summary>What the track should be at right now, options included.</summary>
-    private float MusicTarget => _bank != null ? _bank.MusicVolume * GameOptions.EffectiveMusic : 0f;
+    private float MusicTarget => _bank != null ? _bank.MusicVolume * GameOptions.EffectiveMusic * _musicLevel : 0f;
+
+    private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+    {
+        if (_bank == null) return;
+
+        SetMusicLevel(_bank.MusicLevelFor(scene.name), _bank.MusicSceneFade);
+    }
+
+    /// <summary>
+    /// Slides the music to a new level rather than stepping to it, so the drop on
+    /// the way into a match is felt and not heard. The options volume still rules
+    /// over it: this is a share of whatever the player has set.
+    /// </summary>
+    public void SetMusicLevel(float level, float fade)
+    {
+        _musicLevel = Mathf.Clamp01(level);
+        if (_music == null) return;
+
+        _music.DOKill();
+        if (fade <= 0f || !_music.isPlaying) _music.volume = MusicTarget;
+        else _music.DOFade(MusicTarget, fade).SetUpdate(true);
+    }
 
     /// <summary>Moving the options slider is heard straight away, mid-track.</summary>
     private void ApplyMusicVolume()
@@ -132,6 +161,7 @@ public class AudioManager : MonoBehaviour
     private void OnDestroy()
     {
         GameOptions.Changed -= ApplyMusicVolume;
+        SceneManager.sceneLoaded -= OnSceneLoaded;
     }
 
     public void PlaySound(SoundId id)

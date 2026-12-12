@@ -1,0 +1,1107 @@
+using System.Collections.Generic;
+using TMPro;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.UI;
+using static ArcadeAssets;
+
+/// <summary>
+/// Tools > Ping Pong > Apply Arcade Skin. Restyles every screen (menu, HUD, pause,
+/// settings, match end) as Retro Arcade Pop: discs and pills in flat colour, Bagel Fat One
+/// and a single dotted ball trajectory per screen. Only visuals change: it works by
+/// object name, never touches game logic, and can be run again at any time.
+/// Design coordinates are the 640x360 mockup scaled x3 to the 1920x1080 canvas.
+/// </summary>
+public static class ArcadeSkin
+{
+    const string MenuScene = "Assets/Scenes/Menu.unity";
+    const string GameScene = "Assets/Scenes/Game.unity";
+    const float PrimaryH = 168f;
+    const float SecondaryH = 126f;
+
+    static Kit K;
+    static readonly List<System.Action> Later = new List<System.Action>();
+
+    [MenuItem("Tools/Ping Pong/Apply Arcade Skin")]
+    public static void ApplyMenuItem() => ApplyBatch();
+
+    public static void ApplyBatch()
+    {
+        K = Build();
+        ArcadeAvatars.Run();
+
+        foreach (var path in new[] { "Assets/Prefabs/UI/Button.prefab", "Assets/Prefabs/UI/Player.prefab", "Assets/Prefabs/UI/OptionsScreen.prefab" })
+        {
+            var root = PrefabUtility.LoadPrefabContents(path);
+            try
+            {
+                if (path.EndsWith("Button.prefab")) StylePill(root.transform, false, null, 0, 0);
+                else if (path.EndsWith("Player.prefab")) StyleHudCard(root.transform, Coral, "YOU");
+                else StyleOptions(root.transform);
+                CleanLegacy(root.transform);
+                PrefabUtility.SaveAsPrefabAsset(root, path);
+            }
+            finally { PrefabUtility.UnloadPrefabContents(root); }
+        }
+
+        SkinMenu();
+        SkinGame();
+        ApplyFx();
+        TintGameMaterials();
+        AssetDatabase.SaveAssets();
+        Debug.Log("Arcade skin applied.");
+    }
+
+    // ================================================================ scenes
+
+    static void SkinMenu()
+    {
+        var scene = EditorSceneManager.OpenScene(MenuScene, OpenSceneMode.Single);
+        var canvas = FindRoot(scene, "Canvas");
+
+        var cam = Camera.main;
+        if (cam != null) { cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = Night; }
+        var bg = FindInScene(scene, "menu");
+        if (bg != null) bg.gameObject.SetActive(false);
+
+        var screen = canvas.Find("MenuScreen");
+
+        DeleteChild(canvas, "MenuArt");
+
+        // ---- logo: two stacked words, the second one returned to the left of the first
+        var title = screen.Find("Title");
+        var titleImg = title.GetComponent<Image>();
+        if (titleImg != null) titleImg.enabled = false;
+        title.localRotation = Quaternion.identity;
+        DeleteChild(title, "Text"); DeleteChild(title, "Ping"); DeleteChild(title, "Pong"); DeleteChild(title, "Tagline");
+
+        // ---- art behind everything: floor, rally line, bounce ring, ball
+        var art = Fresh(canvas, "ArcadeArt");
+        art.SetSiblingIndex(0);
+        var ping = LogoWord(art, "Ping", "PING", Sun);
+        var pong = LogoWord(art, "Pong", "PONG", Coral);
+        var tag = NewText("Tagline", art);
+        T(tag, Lilac, 39, "1 PLAYER  ·  VS CPU", K.Label, 7f);
+        tag.alignment = TextAlignmentOptions.MidlineLeft;
+        tag.enableWordWrapping = false;
+        Place(tag.rectTransform, C, C, new Vector2(0f, 0.5f), ToLocal(294, 690), new Vector2(900, 80));
+        Place(ping.rectTransform, C, C, new Vector2(0f, 0.5f), ToLocal(120, 262), new Vector2(1000, 300));
+        Place(pong.rectTransform, C, C, new Vector2(0f, 0.5f), ToLocal(288, 502), new Vector2(1000, 300));
+        var floor = NewImage("Floor", art);
+        Solid(floor, Floor);
+        Place(floor.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), Vector2.zero, new Vector2(0, 168));
+        Dots(art, "Rally", new[]
+        {
+            new[] { P(936, 192), P(1008, 600), P(1068, 912), P(1164, 912) },
+            new[] { P(1164, 912), P(1290, 912), P(1284, 690), P(1296, 540) },
+        }, Cyan, 12f, 33f);
+        var ring = NewImage("Bounce", art);
+        ring.sprite = K.Ring; ring.color = Cyan;
+        Place(ring.rectTransform, C, C, C, ToLocal(1164, 912), new Vector2(144, 36));
+        var ball = NewImage("Ball", art);
+        ball.sprite = K.Disc; ball.color = Sun;
+        Place(ball.rectTransform, C, C, C, ToLocal(936, 192), new Vector2(78, 78));
+
+        // ---- Play: a paddle standing on the floor; Settings: a pill under the logo
+        var play = screen.Find("Play Button");
+        Place(play, C, C, C, Vector2.zero, new Vector2(420, 420));
+        StylePlayDisc(play);
+        PlaceAtCanvas(canvas, (RectTransform)play, 1500, 570);
+
+        // Motion: logo drops in, then a ball loops along the dotted path, bounces on the ring and hits the paddle.
+        var intro = art.gameObject.GetComponent<ArcadeMenuIntro>();
+        if (intro == null) intro = art.gameObject.AddComponent<ArcadeMenuIntro>();
+        var playFace = play.GetComponentInChildren<UIPressFeedback>(true);
+        var introRef = intro;
+        Later.Add(() =>
+        {
+            var iso = new SerializedObject(introRef);
+            SetRects(iso.FindProperty("_logoWords"), new[] { ping.rectTransform, pong.rectTransform });
+            iso.FindProperty("_tagline").objectReferenceValue = tag.rectTransform;
+            iso.FindProperty("_ball").objectReferenceValue = ball.rectTransform;
+            iso.FindProperty("_ring").objectReferenceValue = ring.rectTransform;
+            iso.FindProperty("_paddle").objectReferenceValue = playFace;
+            var rally = art.Find("Rally");
+            var pts = new List<RectTransform>();
+            foreach (Transform d in rally) pts.Add((RectTransform)d);
+            SetRects(iso.FindProperty("_path"), pts.ToArray());
+            iso.ApplyModifiedPropertiesWithoutUndo();
+        });
+
+        var settings = screen.Find("Settings Button");
+        Place(settings, C, C, C, Vector2.zero, new Vector2(528, SecondaryH));
+        StylePill(settings, false, K.IconSettings, 528, SecondaryH, "SETTINGS");
+        PlaceAtCanvas(canvas, (RectTransform)settings, 384, 837);
+
+        StyleOptions(canvas.Find("OptionsScreen"));
+        CleanLegacy(canvas);
+        FlushPlacements();
+        Save(scene);
+    }
+
+    static void SkinGame()
+    {
+        var scene = EditorSceneManager.OpenScene(GameScene, OpenSceneMode.Single);
+        var ui = FindRoot(scene, "UI");
+
+        // 3D: the painted room stays off (renderers, not objects: the walls are colliders).
+        var cam = Camera.main;
+        if (cam != null) { cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = Night; }
+        var painted = FindInScene(scene, "Background");
+        if (painted != null && painted.GetComponent<MeshRenderer>() != null) painted.gameObject.SetActive(false);
+        var env = FindInScene(scene, "Environment");
+        if (env != null)
+            foreach (var r in env.GetComponentsInChildren<Renderer>(true)) r.enabled = false;
+
+        var panel = ui.Find("GamePanel");
+        var oldBg = panel.Find("bg");
+        if (oldBg != null && oldBg.GetComponent<Image>() != null) oldBg.GetComponent<Image>().sprite = null;
+
+        // ---- HUD: avatar + name + score per side, nothing boxed
+        var scores = panel.Find("Match Panel/ScoresMainPanel");
+        StyleHudCard(scores.Find("Player"), Coral, "YOU");
+        StyleHudCard(scores.Find("Opponent"), Cyan, "CPU");
+        var matchCtl = Object.FindObjectOfType<MatchController>(true);
+        AddPips(scores.Find("Player"), matchCtl, true, Coral, 100f);
+        AddPips(scores.Find("Opponent"), matchCtl, false, Cyan, -100f);
+
+        var rule = panel.Find("FirstTo5");
+        PillImage(rule.GetComponent<Image>(), Violet, 84f);
+        ((RectTransform)rule).sizeDelta = new Vector2(336, 84);
+        rule.localRotation = Quaternion.identity;
+        var ruleText = rule.Find("FirstTo5Text").GetComponent<TMP_Text>();
+        Stretch(ruleText.rectTransform, 0, 0, 0, 0);
+        T(ruleText, Lilac, 39, null, K.Label, 6f);
+        ruleText.alignment = TextAlignmentOptions.Center;
+        ruleText.enableWordWrapping = false;
+
+        var info = panel.Find("Server Info");
+        info.GetComponent<Image>().enabled = false;
+        var server = info.Find("Server");
+        PillImage(server.GetComponent<Image>(), Coral, 150f);    // UIManager tints it per server
+        Stretch(server.GetComponent<RectTransform>(), 0, 0, 0, 0);
+        var serverText = server.Find("Server Text").GetComponent<TMP_Text>();
+        T(serverText, Night, 72, null, K.Display, 2f);
+        serverText.enableAutoSizing = true;
+        serverText.fontSizeMin = 36;
+        serverText.fontSizeMax = 72;
+        serverText.alignment = TextAlignmentOptions.MidlineLeft;
+        serverText.enableWordWrapping = false;
+        serverText.rectTransform.anchorMin = Vector2.zero;
+        serverText.rectTransform.anchorMax = Vector2.one;
+        serverText.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+        serverText.rectTransform.offsetMin = new Vector2(170, 8);
+        serverText.rectTransform.offsetMax = new Vector2(-24, -8);
+        var serveBall = server.Find("Ball").GetComponent<Image>();
+        serveBall.sprite = K.Disc; serveBall.type = Image.Type.Simple; serveBall.color = Sun; serveBall.preserveAspect = true;
+        Place(serveBall.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(86, 0), new Vector2(72, 72));
+
+        var scored = panel.Find("Scored");
+        if (scored != null) T(scored.GetComponent<TMP_Text>(), Lilac, 70, null, K.Display, 0f);
+
+        // ---- countdown
+        var countdown = ui.Find("Countdown");
+        var cdImage = countdown.GetComponent<Image>();
+        cdImage.sprite = null;
+        cdImage.enabled = false;
+        var cdLabel = NewText("Label", countdown);
+        Stretch(cdLabel.rectTransform, 0, 0, 0, 0);
+        T(cdLabel, Sun, 500, "3", K.Display, 0f);
+        cdLabel.fontSharedMaterial = K.Countdown;
+        cdLabel.alignment = TextAlignmentOptions.Center;
+        cdLabel.enableWordWrapping = false;
+        cdLabel.overflowMode = TextOverflowModes.Overflow;
+        var cdSo = new SerializedObject(countdown.GetComponent<StartCountdown>());
+        cdSo.FindProperty("_label").objectReferenceValue = cdLabel;
+        cdSo.ApplyModifiedPropertiesWithoutUndo();
+
+        // ---- pause
+        var pause = ui.Find("Pause");
+        var pauseBg = pause.GetComponent<Image>();
+        pauseBg.sprite = K.Solid; pauseBg.type = Image.Type.Simple; pauseBg.color = new Color(Floor.r, Floor.g, Floor.b, 0.96f);
+        pauseBg.preserveAspect = false;
+
+        var pauseTitle = pause.Find("Pause");
+        var pauseTitleImg = pauseTitle.GetComponent<Image>();
+        if (pauseTitleImg != null) pauseTitleImg.enabled = false;
+        pauseTitle.localRotation = Quaternion.identity;
+        DeleteChild(pauseTitle, "Text");
+        var pauseArt = Fresh(pause, "ArcadeArt");
+        pauseArt.SetSiblingIndex(0);
+        var pauseText = NewText("Title", pauseArt);
+        T(pauseText, Sun, 180, "PAUSED", K.Display, 0f);
+        pauseText.alignment = TextAlignmentOptions.MidlineLeft;
+        pauseText.enableWordWrapping = false;
+        Place(pauseText.rectTransform, C, C, new Vector2(0f, 0.5f), ToLocal(120, 216), new Vector2(1100, 240));
+        Dots(pauseArt, "Frozen", new[] { new[] { P(900, 900), P(1050, 600), P(1230, 510), P(1410, 510) } }, Cyan, 12f, 33f, 1f);
+        Dots(pauseArt, "Predicted", new[] { new[] { P(1410, 510), P(1590, 510), P(1770, 560), P(1920, 900) } }, Cyan, 12f, 33f, 0.3f);
+        var bigBall = NewImage("Ball", pauseArt);
+        bigBall.sprite = K.Disc; bigBall.color = Sun;
+        Place(bigBall.rectTransform, C, C, C, ToLocal(1410, 510), new Vector2(504, 504));
+        foreach (var dx in new[] { -30f, 30f })
+        {
+            var bar = NewImage(dx < 0 ? "BarL" : "BarR", pauseArt);
+            bar.sprite = K.Pill; bar.type = Image.Type.Sliced; bar.color = Night;
+            bar.pixelsPerUnitMultiplier = 128f / 66f;
+            Place(bar.rectTransform, C, C, C, ToLocal(1410 + dx * 2, 510), new Vector2(66, 228));
+        }
+
+        var buttons = pause.Find("Buttons");
+        StyleColumn(ui, buttons, 120, 372, 720, 24, new[]
+        {
+            Col("ResumeButton", true, K.IconPlay, "RESUME"),
+            Col("RestartButton", false, K.IconRestart, "RESTART"),
+            Col("SettingsButton", false, K.IconSettings, "SETTINGS"),
+            Col("MenuButton", false, K.IconBack, "QUIT TO MENU"),
+        });
+
+        // Entrance: the title drops in, then the buttons slide in one after another.
+        var stagger = pause.gameObject.GetComponent<ArcadeStagger>();
+        if (stagger == null) stagger = pause.gameObject.AddComponent<ArcadeStagger>();
+        var staggerRef = stagger;
+        Later.Add(() =>
+        {
+            var names = new[] { "ResumeButton", "RestartButton", "SettingsButton", "MenuButton" };
+            var so2 = new SerializedObject(staggerRef);
+            var items = so2.FindProperty("_items");
+            items.arraySize = names.Length + 1;
+            SetItem(items.GetArrayElementAtIndex(0), pauseText.rectTransform, new Vector2(0f, 220f));
+            for (var i = 0; i < names.Length; i++)
+                SetItem(items.GetArrayElementAtIndex(i + 1), (RectTransform)buttons.Find(names[i]), new Vector2(-520f, 0f));
+            so2.ApplyModifiedPropertiesWithoutUndo();
+        });
+
+        StyleOptions(ui.Find("OptionsScreen"));
+        StyleMatchEnd(ui.Find("MatchEndScreen"), ui);
+        CleanLegacy(ui);
+        FlushPlacements();
+        Save(scene);
+    }
+
+    // ============================================================== match end
+
+    static void StyleMatchEnd(Transform end, Transform ui)
+    {
+        var bg = end.GetComponent<Image>();
+        bg.sprite = K.Solid; bg.type = Image.Type.Simple; bg.preserveAspect = false;
+        bg.color = Night;
+
+        var card = end.Find("Card");
+        var title = card.Find("Title");
+        var titleImg = title.GetComponent<Image>();
+        if (titleImg != null) titleImg.enabled = false;
+        title.localRotation = Quaternion.identity;
+        DeleteChild(title, "Label");
+        var art = Fresh(end, "ArcadeArt");
+        art.SetSiblingIndex(0);
+        var titleText = NewText("Label", art);
+        T(titleText, Lilac, 216, "<color=#FFC93C>YOU</color>\n<color=#FF5A4F>WIN!</color>", K.Display, 0f);
+        titleText.lineSpacing = -22f;
+        titleText.alignment = TextAlignmentOptions.TopLeft;
+        titleText.enableWordWrapping = false;
+        titleText.overflowMode = TextOverflowModes.Overflow;
+        Place(titleText.rectTransform, C, C, new Vector2(0f, 1f), ToLocal(1176, 108), new Vector2(700, 560));
+
+        // fixed labels and the rally between both scores (neutral: it fits a win and a loss)
+        var heading = NewText("Heading", art);
+        T(heading, Lilac, 39, "FINAL SCORE", K.Label, 9f);
+        heading.alignment = TextAlignmentOptions.MidlineLeft;
+        Place(heading.rectTransform, C, C, new Vector2(0f, 0.5f), ToLocal(120, 144), new Vector2(600, 60));
+        // trail dots (a pool, faded by ArcadeResultScreen) + the ball that bounces in from off-screen
+        var rallyHolder = NewRect("Rally", art);
+        Stretch(rallyHolder, 0, 0, 0, 0);
+        var rallyDots = new Image[44];
+        for (var i = 0; i < rallyDots.Length; i++)
+        {
+            var dot = NewImage("Dot" + i, rallyHolder);
+            dot.sprite = K.Disc; dot.type = Image.Type.Simple; dot.preserveAspect = true; dot.color = Cyan; dot.enabled = false;
+            Place(dot.rectTransform, C, C, C, Vector2.zero, new Vector2(12, 12));
+            rallyDots[i] = dot;
+        }
+        var ball = NewImage("Ball", art);
+        ball.sprite = K.Disc; ball.type = Image.Type.Simple; ball.preserveAspect = true; ball.color = Sun;
+        Place(ball.rectTransform, C, C, C, Vector2.zero, new Vector2(72, 72));
+        ball.gameObject.SetActive(false);
+
+        var scores = card.Find("Scores");
+        foreach (var lg in scores.GetComponents<LayoutGroup>()) lg.enabled = false;
+        foreach (var f in scores.GetComponents<ContentSizeFitter>()) f.enabled = false;
+        var vs = scores.Find("Vs");
+        if (vs != null && vs.GetComponent<TMP_Text>() != null) vs.GetComponent<TMP_Text>().enabled = false;
+        // Authored for a loss (scores left, text right); ArcadeResultScreen swaps the sides on a win.
+        StyleEndDisc(ui, scores.Find("PlayerScore"), Coral, 300, 930, "YOU");
+        StyleEndDisc(ui, scores.Find("OpponentScore"), Cyan, 760, 930, "CPU");
+
+        var buttons = card.Find("Buttons");
+        StyleColumn(ui, buttons, 1176, 672, 660, 24, new[]
+        {
+            Col("RematchButton", true, K.IconRestart, "REMATCH"),
+            Col("MenuButton", false, K.IconBack, "MENU"),
+        });
+
+        var results = art.gameObject.GetComponent<ArcadeResultScreen>();
+        if (results == null) results = art.gameObject.AddComponent<ArcadeResultScreen>();
+        // Registered to run after the placements, which are applied at the end of the pass.
+        var resultsRef = results;
+        Later.Add(() =>
+        {
+            var rso = new SerializedObject(resultsRef);
+            rso.FindProperty("_playerDisc").objectReferenceValue = scores.Find("PlayerScore");
+            rso.FindProperty("_opponentDisc").objectReferenceValue = scores.Find("OpponentScore");
+            rso.FindProperty("_playerValue").objectReferenceValue = scores.Find("PlayerScore/Value").GetComponent<TMP_Text>();
+            rso.FindProperty("_opponentValue").objectReferenceValue = scores.Find("OpponentScore/Value").GetComponent<TMP_Text>();
+            SetRects(rso.FindProperty("_textGroup"), new[] { (RectTransform)titleText.rectTransform, (RectTransform)buttons });
+            SetRects(rso.FindProperty("_scoreGroup"), new[] { (RectTransform)heading.rectTransform, (RectTransform)scores.Find("PlayerScore"), (RectTransform)scores.Find("OpponentScore") });
+            rso.FindProperty("_ball").objectReferenceValue = ball.rectTransform;
+            rso.FindProperty("_dotsRoot").objectReferenceValue = rallyHolder;
+            var rdots = rso.FindProperty("_dots");
+            rdots.arraySize = rallyDots.Length;
+            for (var i = 0; i < rallyDots.Length; i++) rdots.GetArrayElementAtIndex(i).objectReferenceValue = rallyDots[i];
+            rso.ApplyModifiedPropertiesWithoutUndo();
+            var uso = new SerializedObject(ui.GetComponent<UIManager>());
+            uso.FindProperty("_resultScreen").objectReferenceValue = resultsRef;
+            uso.ApplyModifiedPropertiesWithoutUndo();
+        });
+
+        var so = new SerializedObject(ui.GetComponent<UIManager>());
+        so.FindProperty("_matchEndTitleLabel").objectReferenceValue = titleText;
+        so.FindProperty("_matchEndWinnerScale").floatValue = 1.35f;   // winner swells, loser shrinks, as in the mockup
+        so.FindProperty("_matchEndLoserScale").floatValue = 0.68f;
+        so.FindProperty("_winTitleColor").colorValue = Color.white;
+        so.FindProperty("_loseTitleColor").colorValue = Color.white;
+        so.FindProperty("_winTitleText").stringValue = "<color=#FFC93C>YOU</color>\n<color=#FF5A4F>WIN!</color>";
+        so.FindProperty("_loseTitleText").stringValue = "<color=#FFC93C>YOU</color>\n<color=#2FD8E0>LOSE</color>";
+        so.ApplyModifiedPropertiesWithoutUndo();
+    }
+
+    static void SetItem(SerializedProperty item, RectTransform rect, Vector2 from)
+    {
+        item.FindPropertyRelative("rect").objectReferenceValue = rect;
+        item.FindPropertyRelative("from").vector2Value = from;
+    }
+
+    static void SetRects(SerializedProperty list, RectTransform[] rects)
+    {
+        list.arraySize = rects.Length;
+        for (var i = 0; i < rects.Length; i++) list.GetArrayElementAtIndex(i).objectReferenceValue = rects[i];
+    }
+
+    static void StyleEndDisc(Transform canvas, Transform card, Color fill, float cx, float cy, string who)
+    {
+        var img = card.GetComponent<Image>();
+        img.sprite = K.Disc; img.type = Image.Type.Simple; img.color = fill; img.enabled = true; img.preserveAspect = true;
+        Place(card, C, C, new Vector2(0.5f, 0f), Vector2.zero, new Vector2(372, 372));
+        PlaceAtCanvas(canvas, (RectTransform)card, cx, cy);
+        var value = card.Find("Value").GetComponent<TMP_Text>();
+        Stretch(value.rectTransform, 0, 0, 0, 0);
+        T(value, Night, 216, null, K.Display, 0f);
+        value.alignment = TextAlignmentOptions.Center;
+        value.enableWordWrapping = false;
+        var crown = card.Find("Crown");
+        if (crown != null)
+        {
+            crown.gameObject.SetActive(false);
+            // UIManager still turns it on for the winner; the ball on the disc is the arcade mark instead.
+            foreach (var g in crown.GetComponentsInChildren<Graphic>(true)) g.enabled = false;
+        }
+
+        var label = NewText("Who", card);
+        T(label, Lilac, 39, who, K.Label, 6f);
+        label.alignment = TextAlignmentOptions.Center;
+        Place(label.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 1f), new Vector2(0, -16), new Vector2(300, 60));
+    }
+
+    // ============================================================== HUD cards
+
+    static void StyleHudCard(Transform card, Color team, string nameText)
+    {
+        var bg = card.GetComponent<Image>();
+        if (bg != null) bg.enabled = false;
+
+        var nameT = card.Find("Name").GetComponent<TMP_Text>();
+        T(nameT, Lilac, 39, nameText, K.Label, 6f);
+        nameT.enableAutoSizing = false;
+        nameT.enableWordWrapping = false;
+        nameT.rectTransform.sizeDelta = new Vector2(180, 50);
+        nameT.rectTransform.anchoredPosition = new Vector2(nameT.rectTransform.anchoredPosition.x, 26f);
+
+        var score = card.Find("Score").GetComponent<TMP_Text>();
+        T(score, team, 110, null, K.Display, 0f);
+        score.enableWordWrapping = false;
+        score.alignment = TextAlignmentOptions.Center;
+        score.rectTransform.sizeDelta = new Vector2(150, 130);
+        // The pips show the score now: the number stays (UIManager animates it, sparkles burst from it) but is invisible.
+        var sr = score.rectTransform;
+        sr.anchorMin = sr.anchorMax = new Vector2(0.5f, 0.5f); sr.pivot = new Vector2(0.5f, 0.5f);
+        sr.anchoredPosition = new Vector2(team == Coral ? 100f : -100f, -28f);
+        var sg = score.GetComponent<CanvasGroup>(); if (sg == null) sg = score.gameObject.AddComponent<CanvasGroup>();
+        sg.alpha = 0f; sg.interactable = false; sg.blocksRaycasts = false;
+
+        var avatar = card.Find("Avatar");
+        avatar.GetComponent<RectTransform>().sizeDelta = new Vector2(150, 150);
+        var ring = avatar.Find("Border").GetComponent<Image>();
+        ring.sprite = K.Disc; ring.type = Image.Type.Simple; ring.color = team; ring.enabled = true;
+        Stretch(avatar.Find("Background").GetComponent<RectTransform>(), 9, 9, 9, 9);
+        var face = avatar.Find("Face");
+        if (face != null) Stretch(face.GetComponent<RectTransform>(), 14, 14, 14, 14);
+    }
+
+    // ================================================================== buttons
+
+    struct ColumnItem { public string name; public bool primary; public Sprite icon; public string label; }
+    static ColumnItem Col(string name, bool primary, Sprite icon, string label) =>
+        new ColumnItem { name = name, primary = primary, icon = icon, label = label };
+
+    // A left-aligned stack of buttons. Layout groups on the container are turned off: every
+    // button is placed in canvas space so the column looks the same on any resolution.
+    static void StyleColumn(Transform canvas, Transform column, float x, float yTop, float width, float gap, ColumnItem[] items)
+    {
+        if (column == null) return;
+        foreach (var lg in column.GetComponents<LayoutGroup>()) lg.enabled = false;
+        foreach (var f in column.GetComponents<ContentSizeFitter>()) f.enabled = false;
+
+        var y = yTop;
+        foreach (var item in items)
+        {
+            var group = column.Find(item.name);
+            if (group == null) continue;
+            var h = item.primary ? PrimaryH : SecondaryH;
+            Place(group, C, C, new Vector2(0f, 0.5f), Vector2.zero, new Vector2(width, h));
+            StylePill(group, item.primary, item.icon, width, h, item.label);
+            PlaceAtCanvas(canvas, (RectTransform)group, x, y + h * 0.5f);
+            y += h + gap;
+        }
+    }
+
+    // group = the object holding "Border" + the Button face. A width/height of 0 keeps the existing rect.
+    static void StylePill(Transform group, bool primary, Sprite icon, float width, float height, string label = null)
+    {
+        var button = group.GetComponentInChildren<Button>(true);
+        if (button == null) return;
+
+        var rt = (RectTransform)group;
+        var h = height > 0 ? height : rt.rect.height > 1 ? rt.rect.height : (primary ? PrimaryH : SecondaryH);
+        if (width > 0) rt.sizeDelta = new Vector2(width, h);
+
+        var border = group.Find("Border");
+        if (border != null && border.GetComponent<Image>() != null) border.GetComponent<Image>().enabled = false;
+
+        var face = (RectTransform)button.transform;
+        var img = button.GetComponent<Image>();
+        PillImage(img, primary ? Coral : Violet, h);
+        face.anchorMin = Vector2.zero; face.anchorMax = Vector2.one;
+        face.offsetMin = Vector2.zero; face.offsetMax = Vector2.zero;
+        face.localScale = Vector3.one;
+        face.pivot = new Vector2(0.5f, 0.5f);
+        button.targetGraphic = img;
+        img.raycastTarget = true;
+        DeleteChild(face, "Handle");       // left by an earlier version
+
+        var iconImg = face.Find("Icon");
+        if (icon != null)
+        {
+            var im = NewImage("Icon", face);
+            im.sprite = icon; im.type = Image.Type.Simple; im.preserveAspect = true;
+            im.color = primary ? Night : Cyan;
+            var s = h * 0.46f;
+            Place(im.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), C, new Vector2(h * 0.62f, 0), new Vector2(s, s));
+            im.gameObject.SetActive(true);
+        }
+        else if (iconImg != null) iconImg.gameObject.SetActive(false);
+
+        var text = face.GetComponentInChildren<TMP_Text>(true);
+        if (text != null)
+        {
+            var hasIcon = icon != null;
+            text.rectTransform.anchorMin = Vector2.zero;
+            text.rectTransform.anchorMax = Vector2.one;
+            text.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            text.rectTransform.offsetMin = new Vector2(hasIcon ? h * 1.1f : 24f, 4f);
+            text.rectTransform.offsetMax = new Vector2(-24f, -4f);
+            if (primary) T(text, Night, 72, label, K.Display, 0f);
+            else T(text, Lilac, 45, label, K.Label, 6f);
+            text.alignment = hasIcon ? TextAlignmentOptions.MidlineLeft : TextAlignmentOptions.Center;
+            text.enableWordWrapping = false;
+            text.overflowMode = TextOverflowModes.Overflow;
+        }
+
+        StyleSelectable(button);
+        EnsurePress(img.gameObject);
+        EditorUtility.SetDirty(button);
+    }
+
+    // Big coral disc with a short handle: the paddle the title serves into.
+    static void StylePlayDisc(Transform group)
+    {
+        var button = group.GetComponentInChildren<Button>(true);
+        if (button == null) return;
+        var border = group.Find("Border");
+        if (border != null && border.GetComponent<Image>() != null) border.GetComponent<Image>().enabled = false;
+
+        var face = (RectTransform)button.transform;
+        var img = button.GetComponent<Image>();
+        img.sprite = K.Disc; img.type = Image.Type.Simple; img.color = Coral; img.enabled = true; img.preserveAspect = true;
+        img.pixelsPerUnitMultiplier = 1f;
+        face.anchorMin = Vector2.zero; face.anchorMax = Vector2.one;
+        face.offsetMin = Vector2.zero; face.offsetMax = Vector2.zero;
+        face.localScale = Vector3.one;
+        button.targetGraphic = img;
+        img.raycastTarget = true;
+
+        // The handle is part of the paddle: a child of the face, so scale, swing and tint act on one piece.
+        // It takes clicks too (they bubble up to the Button).
+        DeleteChild(group, "Handle");      // the old sibling version
+        DeleteChild(face, "Handle");
+        var handle = NewImage("Handle", face);
+        handle.sprite = K.Pill; handle.type = Image.Type.Sliced; handle.color = Coral;
+        handle.pixelsPerUnitMultiplier = 128f / 84f;
+        handle.raycastTarget = true;
+        Place(handle.rectTransform, C, C, C, new Vector2(0, -261), new Vector2(84, 162));
+        handle.transform.SetAsFirstSibling();
+        // The paddle swings from the end of its handle, like a grip: pivot at the tip.
+        face.pivot = new Vector2(0.5f, (-342f + 210f) / 420f);
+
+        var icon = NewImage("Icon", face);
+        icon.sprite = K.IconPlay; icon.type = Image.Type.Simple; icon.preserveAspect = true; icon.color = Sun;
+        Place(icon.rectTransform, C, C, C, new Vector2(0, 60), new Vector2(110, 110));
+
+        var text = face.GetComponentInChildren<TMP_Text>(true);
+        if (text != null)
+        {
+            Stretch(text.rectTransform, 0, 0, 0, 0);
+            text.rectTransform.offsetMax = new Vector2(0, -150);
+            T(text, Night, 120, "PLAY", K.Display, 0f);
+            text.alignment = TextAlignmentOptions.Center;
+            text.enableWordWrapping = false;
+            text.overflowMode = TextOverflowModes.Overflow;
+        }
+
+        StyleSelectable(button);
+        button.transition = Selectable.Transition.None;      // UIPressFeedback tints face + handle together
+        EnsurePress(img.gameObject);
+        var press = img.gameObject.GetComponent<UIPressFeedback>();
+        var pso = new SerializedObject(press);
+        pso.FindProperty("_swing").floatValue = 5f;
+        pso.FindProperty("_hoverScale").floatValue = 1.05f;
+        pso.FindProperty("_pressScale").vector2Value = new Vector2(1.04f, 0.93f);
+        var tint = pso.FindProperty("_tint");
+        tint.arraySize = 2;
+        tint.GetArrayElementAtIndex(0).objectReferenceValue = img;
+        tint.GetArrayElementAtIndex(1).objectReferenceValue = handle;
+        pso.ApplyModifiedPropertiesWithoutUndo();
+        EditorUtility.SetDirty(button);
+    }
+
+    static void StyleSelectable(Button button)
+    {
+        button.transition = Selectable.Transition.ColorTint;
+        var colors = button.colors;
+        colors.normalColor = Color.white;
+        colors.highlightedColor = Color.white;
+        colors.selectedColor = Color.white;
+        colors.pressedColor = new Color(0.88f, 0.88f, 0.88f);
+        colors.disabledColor = new Color(1f, 1f, 1f, 0.4f);
+        colors.fadeDuration = 0.05f;
+        button.colors = colors;
+    }
+
+    static void EnsurePress(GameObject go)
+    {
+        var old = go.GetComponent("BrutalistPress");
+        if (old != null) Object.DestroyImmediate(old);
+        if (go.GetComponent<UIPressFeedback>() == null) go.AddComponent<UIPressFeedback>();
+    }
+
+    // ================================================================== options
+
+    static void StyleOptions(Transform screen)
+    {
+        if (screen == null) return;
+        var dim = screen.GetComponent<Image>();
+        if (dim != null)
+        {
+            dim.sprite = K.Solid; dim.type = Image.Type.Simple; dim.preserveAspect = false;
+            dim.color = Night; dim.enabled = true;
+        }
+
+        var panel = screen.Find("Panel");
+        HideImage(panel.GetComponent<Image>());
+        HideImage(panel.Find("Panel2")?.GetComponent<Image>());
+        HideImage(panel.Find("Divider")?.GetComponent<Image>());
+
+        var settings = panel.Find("Settings");
+        HideImage(settings.GetComponent<Image>());
+        settings.localRotation = Quaternion.identity;
+        var settingsText = NewText("Label", settings);
+        Stretch(settingsText.rectTransform, 0, 0, 0, 0);
+        T(settingsText, Sun, 132, "SETTINGS", K.Display, 0f);
+        settingsText.alignment = TextAlignmentOptions.Center;
+        settingsText.enableWordWrapping = false;
+        settings.GetComponent<RectTransform>().sizeDelta = new Vector2(900, 170);
+
+        var audio = panel.Find("AudioColumn");
+        StyleHeader(audio.Find("Header"), "AUDIO");
+        foreach (var rowName in new[] { "MasterVolumeRow", "MusicVolumeRow", "SFXVolumeRow" })
+            StyleVolumeRow(audio.Find("Sliders/" + rowName));
+
+        var avatar = panel.Find("AvatarColumn");
+        StyleHeader(avatar.Find("Header"), "AVATAR");
+
+        var preview = avatar.Find("Preview");
+        foreach (Transform child in preview)
+            if (child.name.StartsWith("Confetti") && child.GetComponent<Image>() != null)
+                child.GetComponent<Image>().enabled = false;
+        ((RectTransform)preview).localScale = new Vector3(0.64f, 0.64f, 1f);   // leaves air above "SKIN COLOR"
+        var ring = preview.Find("Border").GetComponent<Image>();
+        ring.sprite = K.Disc; ring.type = Image.Type.Simple; ring.color = Coral; ring.enabled = true;
+        Stretch(preview.Find("Body").GetComponent<RectTransform>(), 12, 12, 12, 12);
+        var previewFace = preview.Find("Face");
+        if (previewFace != null) Stretch(previewFace.GetComponent<RectTransform>(), 16, 16, 16, 16);
+
+        foreach (var labelName in new[] { "Skin Text", "Expression Text" })
+        {
+            var t = avatar.Find(labelName);
+            var tmp = t.GetComponent<TMP_Text>();
+            T(tmp, Lilac, 39, null, K.Label, 6f);
+            tmp.alignment = TextAlignmentOptions.MidlineLeft;
+            tmp.enableWordWrapping = false;
+            var rt = tmp.rectTransform;
+            rt.sizeDelta = new Vector2(300, 50);
+        }
+
+        foreach (var scrollName in new[] { "Skin Scroll View", "Face Scroll View" })
+        {
+            var scroll = avatar.Find(scrollName);
+            var sImg = scroll.GetComponent<Image>();
+            sImg.sprite = K.Pill; sImg.type = Image.Type.Sliced; sImg.color = Violet; sImg.enabled = true;
+            sImg.pixelsPerUnitMultiplier = 128f / Mathf.Max(((RectTransform)scroll).rect.height, 64f);
+            foreach (var swatch in scroll.GetComponentsInChildren<Image>(true))
+            {
+                if (swatch.sprite != null && swatch.sprite.name.StartsWith("selection ring"))
+                {
+                    swatch.sprite = K.Ring;
+                    swatch.type = Image.Type.Simple;
+                    swatch.color = Sun;
+                }
+            }
+        }
+
+        StylePill(panel.Find("BackButton"), false, K.IconBack, 0, 0, "BACK");
+        StylePill(panel.Find("ApplyButton"), true, null, 0, 0, "APPLY");
+
+        // Entrance: the columns rise one after another. Only pieces that are not placed by a layout group.
+        var st = screen.gameObject.GetComponent<ArcadeStagger>();
+        if (st == null) st = screen.gameObject.AddComponent<ArcadeStagger>();
+        var picks = new List<RectTransform>(); var froms = new List<Vector2>();
+        foreach (var n in new[] { "AvatarColumn", "AudioColumn", "BackButton", "ApplyButton" })
+        {
+            var t = panel.Find(n) as RectTransform;
+            if (t == null) continue;
+            var lg = panel.GetComponent<LayoutGroup>();
+            if (lg != null && lg.enabled) continue;
+            picks.Add(t); froms.Add(n.EndsWith("Button") ? new Vector2(0f, -90f) : new Vector2(0f, -150f));
+        }
+        var sso = new SerializedObject(st);
+        var sitems = sso.FindProperty("_items");
+        sitems.arraySize = picks.Count;
+        for (var i = 0; i < picks.Count; i++) SetItem(sitems.GetArrayElementAtIndex(i), picks[i], froms[i]);
+        sso.ApplyModifiedPropertiesWithoutUndo();
+    }
+
+    static void StyleHeader(Transform header, string text)
+    {
+        HideImage(header.GetComponent<Image>());
+        header.GetComponent<RectTransform>().sizeDelta = new Vector2(420, 70);
+        var label = header.Find("Label").GetComponent<TMP_Text>();
+        Stretch(label.rectTransform, 0, 0, 0, 0);
+        T(label, Cyan, 39, text, K.Label, 9f);
+        label.alignment = TextAlignmentOptions.MidlineLeft;
+        label.enableWordWrapping = false;
+    }
+
+    static void StyleVolumeRow(Transform row)
+    {
+        HideImage(row.GetComponent<Image>());
+
+        var label = row.Find("Label").GetComponent<TMP_Text>();
+        var lr = label.rectTransform;
+        lr.anchorMin = lr.anchorMax = new Vector2(0, 1);
+        lr.pivot = new Vector2(0, 1);
+        lr.anchoredPosition = new Vector2(22, -12);
+        lr.sizeDelta = new Vector2(440, 50);
+        T(label, Lilac, 39, null, K.Label, 6f);
+        label.alignment = TextAlignmentOptions.MidlineLeft;
+        label.enableWordWrapping = false;
+
+        var icon = row.Find("Icon");
+        if (icon != null && icon.GetComponent<Image>() != null) icon.GetComponent<Image>().enabled = false;
+
+        var slider = row.Find("Slider");
+        var sr = (RectTransform)slider;
+        sr.anchorMin = sr.anchorMax = new Vector2(0.5f, 0.5f);
+        sr.pivot = new Vector2(0.5f, 0.5f);
+        sr.anchoredPosition = new Vector2(0, -26);
+        sr.sizeDelta = new Vector2(430, 36);
+
+        var back = slider.Find("Background").GetComponent<Image>();
+        PillImage(back, Violet, 36f);
+
+        var fillArea = (RectTransform)slider.Find("Fill Area");
+        fillArea.offsetMin = new Vector2(0, 0);
+        fillArea.offsetMax = new Vector2(0, 0);
+        var fill = fillArea.Find("Fill").GetComponent<Image>();
+        PillImage(fill, Coral, 36f);
+
+        var slide = (RectTransform)slider.Find("Handle Slide Area");
+        slide.offsetMin = new Vector2(30, 0);
+        slide.offsetMax = new Vector2(-30, 0);
+        var handle = slide.Find("Handle");
+        var hImg = handle.GetComponent<Image>();
+        hImg.sprite = K.Disc; hImg.type = Image.Type.Simple; hImg.color = Sun; hImg.enabled = true;
+        var hr = (RectTransform)handle;
+        hr.anchorMin = new Vector2(hr.anchorMin.x, 0f);
+        hr.anchorMax = new Vector2(hr.anchorMax.x, 1f);
+        hr.sizeDelta = new Vector2(60, 60f - 36f); // Slider stretches the handle over its 36 px area
+    }
+
+    // ================================================================ helpers
+
+    static TextMeshProUGUI LogoWord(Transform parent, string name, string text, Color color)
+    {
+        var t = NewText(name, parent);
+        T(t, color, 288, text, ArcadeSkin.K.Display, 0f);
+        t.alignment = TextAlignmentOptions.MidlineLeft;
+        t.enableWordWrapping = false;
+        t.overflowMode = TextOverflowModes.Overflow;
+        return t;
+    }
+
+    // A pill-looking Image whose corners are exactly half its height.
+    static void PillImage(Image img, Color fill, float height)
+    {
+        img.sprite = K.Pill;
+        img.type = Image.Type.Sliced;
+        img.color = fill;
+        img.enabled = true;
+        img.preserveAspect = false;
+        img.fillCenter = true;
+        img.pixelsPerUnitMultiplier = 128f / Mathf.Max(height, 1f);
+        EditorUtility.SetDirty(img);
+    }
+
+    static void Solid(Image img, Color color)
+    {
+        img.sprite = K.Solid; img.type = Image.Type.Simple; img.color = color;
+    }
+
+    static void HideImage(Image img)
+    {
+        if (img != null) img.enabled = false;
+    }
+
+    static void T(TMP_Text t, Color color, float size, string text, TMP_FontAsset font, float spacing)
+    {
+        t.font = font;
+        t.fontSharedMaterial = font.material;
+        t.color = color;
+        t.fontSize = size;
+        t.fontStyle = FontStyles.UpperCase;
+        t.characterSpacing = spacing;
+        t.enableAutoSizing = false;
+        t.richText = true;
+        if (text != null) t.text = text;
+        EditorUtility.SetDirty(t);
+    }
+
+    // The previous skin left Shadow components and a press script behind: switch them off.
+    static void CleanLegacy(Transform root)
+    {
+        foreach (var s in root.GetComponentsInChildren<Shadow>(true))
+            if (s.GetType() == typeof(Shadow)) s.enabled = false;
+        foreach (var c in root.GetComponentsInChildren<Component>(true))
+            if (c != null && c.GetType().Name == "BrutalistPress") Object.DestroyImmediate(c);
+    }
+
+    static void DeleteChild(Transform parent, string name)
+    {
+        var c = parent.Find(name);
+        if (c != null) Object.DestroyImmediate(c.gameObject);
+    }
+
+    // Recreate an art container from scratch, so the skin is safe to run again.
+    static RectTransform Fresh(Transform parent, string name)
+    {
+        DeleteChild(parent, name);
+        var rt = NewRect(name, parent);
+        Stretch(rt, 0, 0, 0, 0);
+        return rt;
+    }
+
+    // ----- canvas-space helpers (design px, origin top-left, 1920x1080)
+
+    static Vector2 P(float x, float y) => new Vector2(x, y);
+    static Vector2 ToLocal(float x, float y) => new Vector2(x - 960f, 540f - y);
+
+    // Centre-anchored free element: anchors centre, given pivot and size.
+    static void PrepareFree(RectTransform rt, Vector2 pivot, Vector2 size)
+    {
+        rt.anchorMin = rt.anchorMax = C;
+        rt.pivot = pivot;
+        rt.sizeDelta = size;
+    }
+
+    // Puts the element's pivot at a canvas position whatever its parents' offsets are.
+    static void PlaceAtCanvas(Transform canvas, RectTransform rt, float x, float y)
+    {
+        // Applied at the end of the scene's pass, after every restyle that could touch the rect.
+        Later.Add(() =>
+        {
+            var world = canvas.TransformPoint(new Vector3(x - 960f, 540f - y, 0f));
+            rt.position = world;
+            if (Vector3.Distance(rt.position, world) > 0.01f) Debug.LogWarning("ARCADE placement failed: " + rt.name);
+            Debug.Log("ARCADE placed " + rt.name + " at " + rt.anchoredPosition);
+        });
+    }
+
+    static void FlushPlacements()
+    {
+        foreach (var a in Later) a();
+        Later.Clear();
+    }
+
+    static void Dots(Transform parent, string name, Vector2[][] cubics, Color color, float diameter, float pitch, float alpha = 1f)
+    {
+        var holder = NewRect(name, parent);
+        Stretch(holder, 0, 0, 0, 0);
+        var samples = new List<Vector2>();
+        foreach (var c in cubics)
+            for (var i = 0; i <= 240; i++)
+            {
+                var t = i / 240f;
+                var u = 1f - t;
+                samples.Add(u * u * u * c[0] + 3f * u * u * t * c[1] + 3f * u * t * t * c[2] + t * t * t * c[3]);
+            }
+
+        var carried = 0f;
+        var index = 0;
+        for (var i = 1; i < samples.Count; i++)
+        {
+            carried += Vector2.Distance(samples[i], samples[i - 1]);
+            if (carried < pitch) continue;
+            carried -= pitch;
+            var dot = NewImage("Dot" + index++, holder);
+            dot.sprite = K.Disc;
+            dot.color = new Color(color.r, color.g, color.b, alpha);
+            Place(dot.rectTransform, C, C, C, ToLocal(samples[i].x, samples[i].y), new Vector2(diameter, diameter));
+        }
+    }
+
+    // ----- ball and trail colours (materials only)
+
+    static void TintGameMaterials()
+    {
+        TintMaterial("Assets/Art/Materials/Toon/Toon_Ball.mat", Sun, 1f);
+        TintMaterial("Assets/Art/Materials/BallTrail_Mat.mat", Cyan, 0.5f);
+        var red = AssetDatabase.LoadAssetAtPath<Material>("Assets/Art/Materials/RedPaddle_Mat.mat");
+        if (red != null)
+        {
+            // This paddle has its own dark-red texture: a flat coral reads better than tinting it.
+            if (red.HasProperty("_BaseMap")) red.SetTexture("_BaseMap", null);
+            if (red.HasProperty("_MainTex")) red.SetTexture("_MainTex", null);
+            TintMaterial("Assets/Art/Materials/RedPaddle_Mat.mat", Coral, 1f);
+        }
+    }
+
+    static void TintMaterial(string path, Color color, float alpha)
+    {
+        var m = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (m == null) return;
+        var c = new Color(color.r, color.g, color.b, alpha);
+        if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+        if (m.HasProperty("_Color")) m.SetColor("_Color", c);
+        EditorUtility.SetDirty(m);
+    }
+
+    // ----- scene helpers
+
+    static readonly Vector2 C = new Vector2(0.5f, 0.5f);
+
+    static RectTransform NewRect(string name, Transform parent)
+    {
+        var existing = parent.Find(name);
+        if (existing != null) return (RectTransform)existing;
+        var go = new GameObject(name, typeof(RectTransform)) { layer = 5 };
+        go.transform.SetParent(parent, false);
+        return (RectTransform)go.transform;
+    }
+
+    static Image NewImage(string name, Transform parent)
+    {
+        var rt = NewRect(name, parent);
+        var img = rt.GetComponent<Image>();
+        if (img == null) img = rt.gameObject.AddComponent<Image>();
+        img.raycastTarget = false;
+        return img;
+    }
+
+    static TextMeshProUGUI NewText(string name, Transform parent)
+    {
+        var rt = NewRect(name, parent);
+        var t = rt.GetComponent<TextMeshProUGUI>();
+        if (t == null) t = rt.gameObject.AddComponent<TextMeshProUGUI>();
+        t.raycastTarget = false;
+        return t;
+    }
+
+    static void Stretch(RectTransform rt, float left, float bottom, float right, float top)
+    {
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.offsetMin = new Vector2(left, bottom);
+        rt.offsetMax = new Vector2(-right, -top);
+    }
+
+    static void Place(Transform t, Vector2 aMin, Vector2 aMax, Vector2 pivot, Vector2 pos, Vector2 size)
+    {
+        var rt = (RectTransform)t;
+        rt.anchorMin = aMin; rt.anchorMax = aMax; rt.pivot = pivot;
+        rt.anchoredPosition = pos; rt.sizeDelta = size;
+    }
+
+    static Transform FindRoot(UnityEngine.SceneManagement.Scene scene, string name)
+    {
+        foreach (var go in scene.GetRootGameObjects())
+            if (go.name == name) return go.transform;
+        return null;
+    }
+
+    static Transform FindInScene(UnityEngine.SceneManagement.Scene scene, string name)
+    {
+        foreach (var go in scene.GetRootGameObjects())
+        {
+            var f = Deep(go.transform, name);
+            if (f != null) return f;
+        }
+        return null;
+    }
+
+    static Transform Deep(Transform root, string name)
+    {
+        if (root.name == name) return root;
+        foreach (Transform c in root)
+        {
+            var f = Deep(c, name);
+            if (f != null) return f;
+        }
+        return null;
+    }
+
+    // The scene's serialized swatch list outlives edits to the script's defaults: refresh it.
+    static void FixPalette(UnityEngine.SceneManagement.Scene scene)
+    {
+        foreach (var root in scene.GetRootGameObjects())
+            foreach (var ps in root.GetComponentsInChildren<PaletteSkin>(true))
+            {
+                var tmp = new GameObject("_tmp").AddComponent<PaletteSkin>();
+                var f = typeof(PaletteSkin).GetField("_overrides", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                f.SetValue(ps, f.GetValue(tmp));
+                Object.DestroyImmediate(tmp.gameObject);
+                EditorUtility.SetDirty(ps);
+            }
+    }
+
+    static void ApplyFx()
+    {
+        var scene = EditorSceneManager.OpenScene(GameScene, OpenSceneMode.Single);
+        ArcadeFx.ApplyToOpenScene();
+        Save(scene);
+    }
+
+    // Five dots under the name: they fill with each point. Fill runs outward-in on both sides.
+    static void AddPips(Transform card, MatchController ctl, bool player, Color team, float x)
+    {
+        var old = card.Find("Pips");
+        if (old != null) Object.DestroyImmediate(old.gameObject);
+        var row = NewRect("Pips", card);
+        Place(row, C, C, C, new Vector2(x, -28f), new Vector2(177f, 30f));
+        var dots = new Image[5];
+        for (var i = 0; i < 5; i++)
+        {
+            var d = NewImage("Pip" + i, row);
+            d.sprite = K.Disc; d.color = Violet;
+            Place(d.rectTransform, C, C, C, new Vector2(-76f + i * 38f, 0f), new Vector2(25f, 25f));
+            dots[i] = d;
+        }
+        var pips = row.gameObject.GetComponent<ScorePips>(); if (pips == null) pips = row.gameObject.AddComponent<ScorePips>();
+        var so = new SerializedObject(pips);
+        so.FindProperty("_matchController").objectReferenceValue = ctl;
+        so.FindProperty("_player").boolValue = player;
+        so.FindProperty("_on").colorValue = team;
+        so.FindProperty("_off").colorValue = Violet;
+        so.FindProperty("_fillFromEnd").boolValue = !player;
+        var arr = so.FindProperty("_pips");
+        arr.arraySize = 5;
+        for (var i = 0; i < 5; i++) arr.GetArrayElementAtIndex(i).objectReferenceValue = dots[i];
+        so.ApplyModifiedPropertiesWithoutUndo();
+    }
+
+    // Only things the player can interact with should catch the pointer. Art and labels never block a click.
+    // Kept: anything inside a Selectable (buttons, sliders, swatches) or a ScrollRect, and the full-screen
+    // overlays that sit directly under the canvas (pause, options, results), which block the game behind.
+    static void TrimRaycasts(UnityEngine.SceneManagement.Scene scene)
+    {
+        var turnedOff = 0;
+        foreach (var root in scene.GetRootGameObjects())
+            foreach (var g in root.GetComponentsInChildren<Graphic>(true))
+            {
+                if (!g.raycastTarget) continue;
+                if (g.GetComponentInParent<Selectable>(true) != null) continue;
+                if (g.GetComponentInParent<ScrollRect>(true) != null) continue;
+                if (g.transform.parent != null && g.transform.parent.GetComponent<Canvas>() != null) continue;
+                var gr = g.rectTransform;
+                var full = gr.anchorMin == Vector2.zero && gr.anchorMax == Vector2.one;
+                var depth = 0;
+                for (var p = g.transform; p != null && p.GetComponent<Canvas>() == null; p = p.parent) depth++;
+                if (full && depth <= 2 && g.name != "Countdown" && g.name != "GamePanel") continue;      // a full-screen screen background: it blocks what is behind
+                g.raycastTarget = false;
+                turnedOff++;
+            }
+        Debug.Log("ARCADE raycasts turned off: " + turnedOff);
+    }
+
+    static void Save(UnityEngine.SceneManagement.Scene scene)
+    {
+        // Scene instances can carry stale size overrides from earlier skins: re-apply the handle rect.
+        foreach (var root in scene.GetRootGameObjects())
+            foreach (var sl in root.GetComponentsInChildren<Slider>(true))
+                if (sl.handleRect != null)
+                {
+                    var hr = sl.handleRect;
+                    hr.anchorMin = new Vector2(hr.anchorMin.x, 0f);
+                    hr.anchorMax = new Vector2(hr.anchorMax.x, 1f);
+                    hr.sizeDelta = new Vector2(60, 60f - ((RectTransform)hr.parent).rect.height);
+                    hr.anchoredPosition = new Vector2(0, 0);
+                    Debug.Log("ARCADE handle " + hr.name + " size=" + hr.rect.size + " scale=" + hr.localScale + " parent=" + ((RectTransform)hr.parent).rect.size + " comps=" + string.Join(",", System.Array.ConvertAll(hr.GetComponents<Component>(), c => c.GetType().Name)));
+                }
+        FixPalette(scene);
+        // The arcade look has no drop shadows: a stray one doubles a disc into an oval.
+        foreach (var root in scene.GetRootGameObjects())
+            foreach (var sh in root.GetComponentsInChildren<Shadow>(true))
+                if (sh.GetType() == typeof(Shadow)) sh.enabled = false;
+        TrimRaycasts(scene);
+        // Compositions are designed on 1920x1080: Expand scales by the smaller side, so nothing is ever cropped
+        // on ultra-wide or 4:3 screens (the extra room just shows the background).
+        foreach (var root in scene.GetRootGameObjects())
+            foreach (var cs in root.GetComponentsInChildren<CanvasScaler>(true))
+                if (cs.uiScaleMode == CanvasScaler.ScaleMode.ScaleWithScreenSize) cs.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
+        // Edits made straight on prefab-instance components are only kept if recorded as overrides.
+        foreach (var root in scene.GetRootGameObjects())
+            foreach (var c in root.GetComponentsInChildren<Component>(true))
+                if (c != null && !(c is Transform && !(c is RectTransform)) && PrefabUtility.IsPartOfPrefabInstance(c))
+                    PrefabUtility.RecordPrefabInstancePropertyModifications(c);
+        EditorSceneManager.MarkSceneDirty(scene);
+        EditorSceneManager.SaveScene(scene);
+    }
+}

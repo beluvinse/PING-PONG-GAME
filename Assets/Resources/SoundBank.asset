@@ -13,8 +13,12 @@ MonoBehaviour:
   m_Name: SoundBank
   m_EditorClassIdentifier: 
   _music: {fileID: 8300000, guid: 9f0b176811163b944bf93b5ac5ca306a, type: 3}
-  _musicVolume: 1
+  _musicVolume: 0.8
   _musicFade: 1.5
+  _musicPerScene:
+  - scene: Game
+    level: 0.7
+  _musicSceneFade: 1.5
   _entries:
   - id: 10
     clips: []
@@ -23,92 +27,111 @@ MonoBehaviour:
     minInterval: 0.05
     music: 0
   - id: 11
-    clips: []
-    volume: 0.9
+    clips:
+    - {fileID: 8300000, guid: 79dea5a1df9e59247aba949610176323, type: 3}
+    volume: 1
     pitch: {x: 0.97, y: 1.03}
     minInterval: 0
     music: 0
   - id: 12
-    clips: []
-    volume: 0.9
-    pitch: {x: 0.97, y: 1.03}
+    clips:
+    - {fileID: 8300000, guid: 79dea5a1df9e59247aba949610176323, type: 3}
+    volume: 1
+    pitch: {x: 0.01, y: 0.01}
     minInterval: 0
     music: 0
   - id: 13
-    clips: []
-    volume: 0.9
-    pitch: {x: 0.97, y: 1.03}
+    clips:
+    - {fileID: 8300000, guid: 79dea5a1df9e59247aba949610176323, type: 3}
+    volume: 1
+    pitch: {x: 1.4, y: 1.4}
     minInterval: 0
     music: 0
   - id: 14
-    clips: []
-    volume: 0.35
-    pitch: {x: 0.98, y: 1.04}
+    clips:
+    - {fileID: 8300000, guid: 79dea5a1df9e59247aba949610176323, type: 3}
+    volume: 1
+    pitch: {x: 2, y: 2}
     minInterval: 0.05
     music: 0
-  - id: 15
-    clips: []
-    volume: 0.9
-    pitch: {x: 0.97, y: 1.03}
-    minInterval: 0
-    music: 0
   - id: 20
-    clips: []
-    volume: 0.9
+    clips:
+    - {fileID: 8300000, guid: f8b6fafcd9ec05944be4fc99744c89e3, type: 3}
+    volume: 0.8
     pitch: {x: 1, y: 1}
     minInterval: 0
     music: 0
   - id: 21
-    clips: []
-    volume: 1
+    clips:
+    - {fileID: 8300000, guid: 631fa9b526947cd4fb13982949a5cad9, type: 3}
+    volume: 0.8
     pitch: {x: 1, y: 1}
     minInterval: 0
     music: 0
   - id: 30
-    clips: []
+    clips:
+    - {fileID: 8300000, guid: d5f7ae81891eb984c80d0dec69a6c4ca, type: 3}
+    - {fileID: 8300000, guid: 49126c503fbc0694a8eff339beb47dce, type: 3}
+    - {fileID: 8300000, guid: 143438f7fced3e44cbf956c51e97c79a, type: 3}
     volume: 1
-    pitch: {x: 0.94, y: 1.06}
+    pitch: {x: 0.92, y: 1.06}
     minInterval: 0
     music: 0
   - id: 31
-    clips: []
-    volume: 0.7
-    pitch: {x: 0.96, y: 1.08}
+    clips:
+    - {fileID: 8300000, guid: f4716f7d841e7024cbbc858c7872dcc1, type: 3}
+    - {fileID: 8300000, guid: 96247b13beda0d9469bd2011f2e41779, type: 3}
+    - {fileID: 8300000, guid: fcdd0b9a19af7cd47a5acdbf36dd897f, type: 3}
+    volume: 1
+    pitch: {x: 0.92, y: 1.08}
     minInterval: 0.03
     music: 0
-  - id: 32
-    clips: []
-    volume: 0.9
-    pitch: {x: 0.97, y: 1.03}
-    minInterval: 0
-    music: 0
   - id: 40
-    clips: []
-    volume: 0.9
+    clips:
+    - {fileID: 8300000, guid: 7dbc0ec0b3138464189908283c12ead3, type: 3}
+    volume: 1
     pitch: {x: 0.97, y: 1.03}
     minInterval: 0
     music: 0
   - id: 41
-    clips: []
+    clips:
+    - {fileID: 8300000, guid: 1e6e9ca2c4e613a48bfcc7de33fced2e, type: 3}
     volume: 0.9
     pitch: {x: 0.97, y: 1.03}
     minInterval: 0
     music: 0
   - id: 42
-    clips: []
+    clips:
+    - {fileID: 8300000, guid: ade7fa74fc73c384fb2b3b5246323513, type: 3}
     volume: 1
     pitch: {x: 1, y: 1}
     minInterval: 0
     music: 0
   - id: 50
-    clips: []
+    clips:
+    - {fileID: 8300000, guid: 6840a3ab6029d3f458a4246d16d5736b, type: 3}
     volume: 1
     pitch: {x: 1, y: 1}
     minInterval: 0
     music: 0
   - id: 51
-    clips: []
+    clips:
+    - {fileID: 8300000, guid: 16522491b1ca64b48a7d39cb91f138b5, type: 3}
     volume: 1
     pitch: {x: 1, y: 1}
     minInterval: 0
+    music: 0
+  - id: 33
+    clips:
+    - {fileID: 8300000, guid: a924d77618125f141bbfd5dd5e55a269, type: 3}
+    volume: 0.4
+    pitch: {x: 0.8, y: 1}
+    minInterval: 0.05
+    music: 0
+  - id: 34
+    clips:
+    - {fileID: 8300000, guid: c63b808872092b944a6d259052ec7a60, type: 3}
+    volume: 0.4
+    pitch: {x: 0.8, y: 1}
+    minInterval: 0.05
     music: 0

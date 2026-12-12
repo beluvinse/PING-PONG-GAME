@@ -27,6 +27,8 @@ public class UIManager : MonoBehaviour
     [SerializeField] private Button _pauseMenuButton;
     [Tooltip("Options screen inside this scene. Empty = the Settings button does nothing.")]
     [SerializeField] private GameObject _settingsScreen;
+    [Tooltip("Seconds before the pause will listen again. Stops a held key from thrashing the panels.")]
+    [SerializeField] private float _pauseCooldown = 0.3f;
 
     [Header("Point Feedback")]
     [Tooltip("Seconds the old number stays on screen before it leaves.")]
@@ -52,16 +54,30 @@ public class UIManager : MonoBehaviour
     [SerializeField] private float _ruleLetterDuration = 0.35f;
     [Tooltip("Overshoot when a letter lands. 0 = no bounce.")]
     [SerializeField] private float _ruleBounce = 1.7f;
+    [Tooltip("How hard the wording punches once it has finished landing.")]
+    [SerializeField] private float _rulePunch = 0.18f; 
+    [Tooltip("How far MATCH POINT keeps breathing while it is up. 0 = it just punches and stops.")]
+    [SerializeField] private float _matchPointPulse = 0.06f;
+    [Tooltip("Seconds for half a breath.")]
+    [SerializeField] private float _matchPointPulseTime = 0.55f;
 
     [Header("Match End Screen")]
     [Tooltip("Full-screen modal shown when a match ends. Built by Tools > Ping Pong > Build Match End Screen.")]
     [SerializeField] private GameObject _matchEndScreen;
     [Tooltip("The card inside the screen; it pops in and out.")]
     [SerializeField] private RectTransform _matchEndCard;
+    [Tooltip("Optional: arranges the results screen for a win or a loss and plays the ball entrance.")]
+    [SerializeField] private ArcadeResultScreen _resultScreen;
     [Tooltip("Image that shows the result title.")]
     [SerializeField] private Image _matchEndTitle;
     [SerializeField] private Sprite _winTitleSprite;
     [SerializeField] private Sprite _loseTitleSprite;
+    [Tooltip("Optional. When set, the result is written here as text, and the title Image above only supplies the card behind it (tinted below) instead of a sprite.")]
+    [SerializeField] private TMP_Text _matchEndTitleLabel;
+    [SerializeField] private string _winTitleText = "YOU WIN!";
+    [SerializeField] private string _loseTitleText = "YOU LOSE";
+    [SerializeField] private Color _winTitleColor = Color.white;
+    [SerializeField] private Color _loseTitleColor = Color.white;
     [SerializeField] private TextMeshProUGUI _matchEndPlayerScore;
     [SerializeField] private TextMeshProUGUI _matchEndOpponentScore;
     [SerializeField] private Button _matchEndRematchButton;
@@ -111,10 +127,13 @@ public class UIManager : MonoBehaviour
     private const int DEUCE_SCORE = 4;
 
     private Camera _pointSparklesCamera;
+    private float _pauseReadyAt;
     private Sequence _scoreTween;
     private Vector2 _playerScoreRest, _aiScoreRest;
     private RectTransform _playerScoreCard, _aiScoreCard;
     private Sequence _ruleDrop;
+    private Tween _ruleEmphasis;
+    private Color _ruleRestColor;
     private float[] _ruleLetterProgress = new float[0];
     private TMP_MeshInfo[] _ruleRestingMesh;
     private bool _ruleDropWaiting;
@@ -134,6 +153,7 @@ public class UIManager : MonoBehaviour
         _pausePanel.SetActive(false);
         CacheScoreAnimation();
         // Always on screen; every new wording drops in letter by letter.
+        _ruleRestColor = _firstTo5Text.color;
         _firstTo5Text.gameObject.SetActive(true);
         _firstTo5Text.maxVisibleCharacters = int.MaxValue;
         SetRuleText();
@@ -141,7 +161,9 @@ public class UIManager : MonoBehaviour
 
     private void Update()
     {
-        if (Input.GetKeyDown(KeyCode.Escape))
+        // P as well as Escape: a browser build eats Escape when the page is
+        // fullscreen, and P is where a hand already is.
+        if (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.P))
             TogglePause();
 
         // The first drop waits for the scene wipe to open, or it would play in the dark.
@@ -180,6 +202,10 @@ public class UIManager : MonoBehaviour
 
     private void TogglePause()
     {
+        // Unscaled: time is frozen on the other side of this.
+        if (Time.unscaledTime < _pauseReadyAt) return;
+        _pauseReadyAt = Time.unscaledTime + _pauseCooldown;
+
         // Closing is always allowed; it is opening that has conditions.
         if (_pausePanel.activeSelf)
         {
@@ -284,14 +310,21 @@ public class UIManager : MonoBehaviour
 
     private void ShowMatchEnd(MatchController.Side winner)
     {
-        if (_matchEndTitle != null)
-            _matchEndTitle.sprite = winner == MatchController.Side.Player ? _winTitleSprite : _loseTitleSprite;
+        var wonMatch = winner == MatchController.Side.Player;
+        if (_matchEndTitleLabel != null)
+        {
+            _matchEndTitleLabel.text = wonMatch ? _winTitleText : _loseTitleText;
+            if (_matchEndTitle != null) _matchEndTitle.color = wonMatch ? _winTitleColor : _loseTitleColor;
+        }
+        else if (_matchEndTitle != null)
+            _matchEndTitle.sprite = wonMatch ? _winTitleSprite : _loseTitleSprite;
         if (_matchEndPlayerScore != null) _matchEndPlayerScore.text = _matchController.playerScore.ToString();
         if (_matchEndOpponentScore != null) _matchEndOpponentScore.text = _matchController.aiScore.ToString();
 
         var playerWon = winner == MatchController.Side.Player;
         ResetWinnerMark(_matchEndPlayerPaddle, _playerPaddleSize, _matchEndPlayerCrown, _playerCrownSize, playerWon);
         ResetWinnerMark(_matchEndOpponentPaddle, _opponentPaddleSize, _matchEndOpponentCrown, _opponentCrownSize, !playerWon);
+        if (_resultScreen != null) _resultScreen.Prepare(playerWon);
 
         var screen = MatchEndGroup();
         var background = MatchEndBackground();
@@ -329,6 +362,8 @@ public class UIManager : MonoBehaviour
         else
             _matchEndTween.InsertCallback(cardStart, PlayLoseParticles);
         _matchEndTween.InsertCallback(cardStart, () => AudioManager.Play(playerWon ? SoundId.Victory : SoundId.Defeat));
+        // The ball waits until the winner disc has finished growing, so it lands on its final size.
+        if (_resultScreen != null) _matchEndTween.InsertCallback(cardStart + 0.75f, _resultScreen.PlayBall);
 
         // Once the card has landed the winner's paddle swells, and the crown pops on after it.
         var winnerPaddle = playerWon ? _matchEndPlayerPaddle : _matchEndOpponentPaddle;
@@ -414,6 +449,7 @@ public class UIManager : MonoBehaviour
         var background = MatchEndBackground();
         var card = CardGroup();
         _matchEndTween?.Kill();
+        if (_resultScreen != null) _resultScreen.Stop();
         screen.interactable = false;
 
         // The reverse: the card leaves first, then the background fades out.
@@ -657,8 +693,10 @@ public class UIManager : MonoBehaviour
     }
 
     /// <summary>
-    /// FIRST TO 5 normally. From 4-4 on: DEUCE while level, MATCH POINT while one
-    /// player is a point ahead. Once the match is decided the last wording stays.
+    /// MATCH POINT whenever the next point would win it for someone, 4-2 as much as
+    /// 5-4. DEUCE when both are on 4 or more and level, where winning takes two in a
+    /// row. FIRST TO 5 the rest of the time. Once the match is decided the last
+    /// wording stays.
     /// </summary>
     private void SetRuleText()
     {
@@ -666,11 +704,12 @@ public class UIManager : MonoBehaviour
 
         var player = _matchController.playerScore;
         var ai = _matchController.aiScore;
-        var pastDeuce = player >= DEUCE_SCORE && ai >= DEUCE_SCORE;
 
-        var wording = !pastDeuce ? GAME_FIRSTTO5
-                    : player == ai ? GAME_DEUCE
-                    : GAME_MATCHPOINT;
+        var wording = _matchController.IsMatchPoint(player, ai) || _matchController.IsMatchPoint(ai, player)
+            ? GAME_MATCHPOINT
+            : player >= DEUCE_SCORE && ai >= DEUCE_SCORE
+                ? GAME_DEUCE
+                : GAME_FIRSTTO5;
 
         ShowRuleText(wording);
     }
@@ -685,11 +724,13 @@ public class UIManager : MonoBehaviour
     {
         if (_ruleDrop != null && _firstTo5Text.text == wording) return;
 
-        // Here rather than in SetRuleText: this is where a wording is new, and the
-        // stinger should not fire again on every point that keeps it up.
+        // Here rather than in SetRuleText: this is where a wording is new, so the
+        // heartbeat fires when MATCH POINT arrives and not again on the points that
+        // keep it up - only if it goes away and comes back.
         if (wording == GAME_MATCHPOINT) AudioManager.Play(SoundId.MatchPoint);
 
         _ruleDrop?.Kill();
+        
         _firstTo5Text.text = wording;
         _firstTo5Text.ForceMeshUpdate();
         _ruleRestingMesh = _firstTo5Text.textInfo.CopyMeshInfoVertexData();
@@ -716,8 +757,45 @@ public class UIManager : MonoBehaviour
         // Hide the letters in the same frame the text changed, before the canvas draws it whole.
         ApplyRuleLetters();
 
+        EmphasiseRuleText(wording, letters * _ruleLetterDelay + _ruleLetterDuration);
+
         _ruleDropWaiting = SceneTransition.IsBusy;
         if (_ruleDropWaiting) _ruleDrop.Pause();
+    }
+
+    /// <summary>
+    /// Makes a change impossible to miss: the wording punches the moment its last
+    /// letter lands, and MATCH POINT then keeps breathing for as long as it is up,
+    /// so it still reads as urgent to someone who looks back at it two points later.
+    ///
+    /// It scales the text and not the sign behind it: that sign is the same object
+    /// UIPanelAnimations slides in and out, and two tweens on one transform end with
+    /// one of them killed halfway.
+    /// </summary>
+    private void EmphasiseRuleText(string wording, float dropTime)
+    {
+        _ruleEmphasis?.Kill();
+
+        var rect = _firstTo5Text.rectTransform;
+        rect.localScale = Vector3.one;
+
+        // Every wording gets the same punch: MATCH POINT stands out by the colour
+        // it lands in and by the pulse that follows, not by hitting harder.
+        var matchPoint = wording == GAME_MATCHPOINT;
+        var punch = DOTween.Sequence().SetUpdate(true)
+            .AppendInterval(dropTime)
+            .Append(rect.DOPunchScale(Vector3.one * _rulePunch, 0.5f, 8, 0.9f));
+
+        // The pulse cannot live inside the sequence: DOTween does not nest endless
+        // loops, so it starts once the punch has settled.
+        if (matchPoint && _matchPointPulse > 0f)
+            punch.OnComplete(() => _ruleEmphasis = rect
+                .DOScale(1f + _matchPointPulse, _matchPointPulseTime)
+                .SetLoops(-1, LoopType.Yoyo)
+                .SetEase(Ease.InOutSine)
+                .SetUpdate(true));
+
+        _ruleEmphasis = punch;
     }
 
     private void ApplyRuleLetters()
@@ -785,6 +863,7 @@ public class UIManager : MonoBehaviour
     private void OnDestroy()
     {
         _ruleDrop?.Kill();
+        _ruleEmphasis?.Kill();
         _matchEndTween?.Kill();
         _scoreTween?.Kill();
         if (_matchEndRematchButton != null) _matchEndRematchButton.onClick.RemoveAllListeners();

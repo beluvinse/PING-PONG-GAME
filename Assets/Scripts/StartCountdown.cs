@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using DG.Tweening;
+using TMPro;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.UI;
@@ -17,6 +18,9 @@ public class StartCountdown : MonoBehaviour
     [Header("References")]
     [Tooltip("Leave empty to use an Image on this object or its children.")]
     [SerializeField] private Image _display;
+    [Tooltip("Optional. When set, the steps are written as text instead of sprites, and the Image is hidden.")]
+    [SerializeField] private TMP_Text _label;
+    [SerializeField] private string[] _labels = { "3", "2", "1", "GO!" };
 
     [Header("Steps")]
     [Tooltip("Shown in order: 3, 2, 1 and the GO! image last. An empty slot is a blank beat.")]
@@ -59,7 +63,10 @@ public class StartCountdown : MonoBehaviour
 
     /// <summary>How long a full run takes, start delay included.</summary>
     public float TotalDuration =>
-        _startDelay + (_steps == null ? 0 : _steps.Length) * (_popIn + _hold + _popOut);
+        _startDelay + StepCount * (_popIn + _hold + _popOut);
+
+    private bool TextMode => _label != null && _labels != null && _labels.Length > 0;
+    private int StepCount => TextMode ? _labels.Length : (_steps == null ? 0 : _steps.Length);
 
     private CanvasGroup _group;
     private RectTransform _rect;
@@ -99,7 +106,7 @@ public class StartCountdown : MonoBehaviour
     /// <summary>Restarts the countdown from the first step.</summary>
     public void Play()
     {
-        if (_display == null)
+        if (_display == null && !TextMode)
         {
             Debug.LogWarning($"{name}: StartCountdown has no Image to show the steps on.", this);
             return;
@@ -114,8 +121,8 @@ public class StartCountdown : MonoBehaviour
             .SetId(this)
             .AppendInterval(_startDelay);
 
-        for (var i = 0; i < _steps.Length; i++)
-            AppendStep(_sequence, _steps[i], last: i == _steps.Length - 1);
+        for (var i = 0; i < StepCount; i++)
+            AppendStep(_sequence, i, last: i == StepCount - 1);
 
         _sequence.OnComplete(() =>
         {
@@ -135,18 +142,29 @@ public class StartCountdown : MonoBehaviour
         _group.alpha = 0f;
     }
 
-    private void AppendStep(Sequence sequence, Sprite sprite, bool last)
+    private void AppendStep(Sequence sequence, int index, bool last)
     {
-        // The callback swaps the sprite, so every step reuses the same Image
-        // and the sequence stays one object instead of four.
+        var sprite = TextMode || _steps == null || index >= _steps.Length ? null : _steps[index];
+
+        // The callback swaps the sprite (or the text), so every step reuses the
+        // same graphic and the sequence stays one object instead of four.
         sequence.AppendCallback(() =>
         {
-            _display.sprite = sprite;
-            _display.enabled = sprite != null;           // an Image with no sprite draws a white box
-            if (sprite != null && _useNativeSize)
+            if (TextMode)
             {
-                _display.SetNativeSize();
-                _display.rectTransform.sizeDelta *= _nativeSizeScale;
+                if (_display != null) _display.enabled = false;
+                _label.enabled = true;
+                _label.text = _labels[index];
+            }
+            else
+            {
+                _display.sprite = sprite;
+                _display.enabled = sprite != null;       // an Image with no sprite draws a white box
+                if (sprite != null && _useNativeSize)
+                {
+                    _display.SetNativeSize();
+                    _display.rectTransform.sizeDelta *= _nativeSizeScale;
+                }
             }
 
             AudioManager.Play(last ? SoundId.CountdownGo : SoundId.CountdownTick);

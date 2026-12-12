@@ -34,6 +34,18 @@ public class SoundBank : ScriptableObject
         public bool music;
     }
 
+    /// <summary>How loud the music sits in one particular scene.</summary>
+    [Serializable]
+    public class SceneVolume
+    {
+        [Tooltip("Scene name, exactly as it appears in Build Settings.")]
+        public string scene;
+
+        [Range(0f, 1f)]
+        [Tooltip("What the track drops to there. 1 = its usual level.")]
+        public float level = 1f;
+    }
+
     [Header("Background music")]
     [Tooltip("Loops from the moment the game starts and carries on across scenes. Empty = no music.")]
     [SerializeField] private AudioClip _music;
@@ -45,6 +57,12 @@ public class SoundBank : ScriptableObject
     [Tooltip("Seconds the music takes to fade up when it starts.")]
     [SerializeField] private float _musicFade = 1.5f;
 
+    [Tooltip("Scenes where the music should sit lower than usual. Any scene not listed plays at its full level.")]
+    [SerializeField] private SceneVolume[] _musicPerScene = { new SceneVolume { scene = "Game", level = 0.85f } };
+
+    [Tooltip("Seconds the music takes to slide from one scene's level to the next one's.")]
+    [SerializeField] private float _musicSceneFade = 1.5f;
+
     [Header("Sounds")]
     [SerializeField] private Entry[] _entries = new Entry[0];
 
@@ -52,6 +70,16 @@ public class SoundBank : ScriptableObject
     public AudioClip Music => _music;
     public float MusicVolume => _musicVolume;
     public float MusicFade => _musicFade;
+    public float MusicSceneFade => _musicSceneFade;
+
+    /// <summary>The level a scene asks for, or 1 when it is not listed.</summary>
+    public float MusicLevelFor(string scene)
+    {
+        foreach (var entry in _musicPerScene)
+            if (entry != null && entry.scene == scene) return Mathf.Clamp01(entry.level);
+
+        return 1f;
+    }
 
     private Dictionary<SoundId, Entry> _byId;
 

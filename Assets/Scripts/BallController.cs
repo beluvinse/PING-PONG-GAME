@@ -100,7 +100,8 @@ public class BallController : MonoBehaviour
         }
 
         _shadowBlob = CreateIndicatorQuad("BallShadow", blobShader, _shadowColor, 0f, out _shadowMaterial);
-        _landingMarker = CreateIndicatorQuad("LandingMarker", blobShader, _landingMarkerColor, 0.62f, out _landingMaterial);
+        _landingMarker = CreateIndicatorQuad("LandingMarker", blobShader, _landingMarkerColor, 0.8f, out _landingMaterial);
+        _landingMaterial.SetFloat("_Softness", 0.07f);   // a crisp thin ring
         _paddleShadow = CreateIndicatorQuad("PaddleShadow", blobShader, PaddleShadowColor, 0f, out _paddleShadowMaterial);
 
         // The shader only draws inside this rectangle, so the blobs stay on the

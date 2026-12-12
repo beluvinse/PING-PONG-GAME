@@ -211,9 +211,11 @@ public class UIPanelAnimations : MonoBehaviour
     {
         if (rect == null) return;
 
-        // Down already, or on its way: the countdown ending and the ball being
-        // placed land within a frame of each other, and every serve asks again.
-        if (Mathf.Approximately(rect.anchoredPosition.y, restY) || DOTween.IsTweening(rect)) return;
+        // Down already: the countdown ending and the ball being placed land within
+        // a frame of each other, and every serve asks again. A tween in progress is
+        // not a reason to stop, though - it may be one taking the panel away, and
+        // bowing out to it is what used to leave the match with no UI at all.
+        if (Mathf.Approximately(rect.anchoredPosition.y, restY) && !DOTween.IsTweening(rect)) return;
 
         rect.DOKill();
         rect.gameObject.SetActive(true);

@@ -10,6 +10,8 @@ public class PaddleController : MonoBehaviour
     [SerializeField] private BoxCollider _paddleCollider;
     [SerializeField] private BoxCollider _playerArea;
     [SerializeField] private BoxCollider _playerServeArea;
+    [Tooltip("Seconds after the paddle drops into its serve position before it is allowed to hit. Settling into place is not a swing.")]
+    [SerializeField] private float _serveArmDelay = 0.6f;
     [SerializeField] private Renderer _paddleRenderer;
     
     [Header("Values")]
@@ -39,6 +41,8 @@ public class PaddleController : MonoBehaviour
     private Vector3 _paddleVelocity;
     private bool _isDragging;
     private Color _heldColor;
+    private float _serveArmedAt;
+    private bool _isHeld;
     private bool _hasBaseColor;
 
     private void Awake()
@@ -61,14 +65,34 @@ public class PaddleController : MonoBehaviour
     {
         HandleInput();
         
+        // Nothing past here runs while the game is frozen: Time.deltaTime is 0
+        // there, and dividing the paddle's travel by it would hand the next swing
+        // an infinite speed.
+        if (Frozen) return;
+
         CheckBallHit();
         
         _paddleVelocity = (transform.position - _lastPos) / Time.deltaTime;
         _lastPos = transform.position;
     }
     
+    /// <summary>
+    /// Update keeps running at timeScale 0, so without asking, the paddle would be
+    /// picked up, dragged and dropped behind the pause menu.
+    /// </summary>
+    private bool Frozen => Time.timeScale <= 0f;
+
     private void HandleInput()
     {
+        if (Frozen)
+        {
+            // Letting go as well: a button released during the pause is a release
+            // this never sees, and the paddle would come back already dragging.
+            ReleasePaddle();
+            _lastPos = transform.position;
+            return;
+        }
+
         if (Input.GetMouseButtonDown(0))
         {
             _isDragging = true;
@@ -87,6 +111,14 @@ public class PaddleController : MonoBehaviour
     
     private void SetHeld(bool held)
     {
+        // Only on the change, so holding the button down is one sound and not one
+        // a frame. The paddle starts released, which is why the first call is silent.
+        if (held != _isHeld)
+        {
+            _isHeld = held;
+            AudioManager.Play(held ? SoundId.PaddleGrab : SoundId.PaddleRelease);
+        }
+
         if (!_hasBaseColor) return;
 
         // The Toon graph routes _BaseColor.a straight to SurfaceDescription.Alpha.
@@ -128,6 +160,9 @@ public class PaddleController : MonoBehaviour
         if (!_matchController.CanHit(_side))
             return;
 
+        if (!_matchController.ballServed && !CanServeNow)
+            return;
+
         if (!IsBallInReach())
             return;
 
@@ -135,6 +170,13 @@ public class PaddleController : MonoBehaviour
 
         _matchController.RegisterHit(_side);
     }
+
+    /// <summary>
+    /// A serve has to be meant. Until the ball is struck it rides along beside the
+    /// paddle, close enough that simply being put in position would hit it, so the
+    /// paddle has to be picked up again and given a moment to settle first.
+    /// </summary>
+    private bool CanServeNow => _isDragging && Time.time >= _serveArmedAt;
 
     private bool IsBallInReach()
     {
@@ -249,6 +291,7 @@ public class PaddleController : MonoBehaviour
         if (ballServed || !_matchController.IsServer(_side)) return;
 
         transform.position = new Vector3(_bounds.max.x, transform.position.y, _bounds.center.z);
+        _serveArmedAt = Time.time + _serveArmDelay;
         ReleasePaddle();
     }
 

@@ -23,6 +23,8 @@ public enum SoundId
     PaddleHit = 30,
     TableBounce = 31,
     NetHit = 32,
+    PaddleGrab = 33,
+    PaddleRelease = 34,
 
     // Score
     PointWon = 40,
