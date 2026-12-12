@@ -76,63 +76,76 @@ public static class ArcadeSkin
         title.localRotation = Quaternion.identity;
         DeleteChild(title, "Text"); DeleteChild(title, "Ping"); DeleteChild(title, "Pong"); DeleteChild(title, "Tagline");
 
-        // ---- art behind everything: floor, rally line, bounce ring, ball
+        // ---- background is one continuous Night; the logo sits left, the paddle right
         var art = Fresh(canvas, "ArcadeArt");
         art.SetSiblingIndex(0);
+        // Two big sweeping arcs behind everything: pure decoration, much quieter than the ball.
+        // (Centre and radius come from a circle fitted to the reference sweep, in canvas units from the centre.)
+        var sweep1 = NewArc("Sweep", art, new Vector2(-572f, 801f), 1332f, 20f, -125f, 8f, new Color(Cyan.r, Cyan.g, Cyan.b, 0.16f));
+        sweep1.SetMotion(7f, 9f, 0f, 0.22f, 6f);        // breathes a few pixels and swells in opacity, slowly
+        var sweep2 = NewArc("SweepThin", art, new Vector2(-572f, 801f), 1392f, 7f, -125f, 8f, new Color(Cyan.r, Cyan.g, Cyan.b, 0.08f));
+        sweep2.SetMotion(9f, 11f, 2.2f, 0.3f, 7.5f);
         var ping = LogoWord(art, "Ping", "PING", Sun);
         var pong = LogoWord(art, "Pong", "PONG", Coral);
-        var tag = NewText("Tagline", art);
-        T(tag, Lilac, 39, "1 PLAYER  ·  VS CPU", K.Label, 7f);
-        tag.alignment = TextAlignmentOptions.MidlineLeft;
-        tag.enableWordWrapping = false;
-        Place(tag.rectTransform, C, C, new Vector2(0f, 0.5f), ToLocal(294, 690), new Vector2(900, 80));
-        Place(ping.rectTransform, C, C, new Vector2(0f, 0.5f), ToLocal(120, 262), new Vector2(1000, 300));
-        Place(pong.rectTransform, C, C, new Vector2(0f, 0.5f), ToLocal(288, 502), new Vector2(1000, 300));
-        var floor = NewImage("Floor", art);
-        Solid(floor, Floor);
-        Place(floor.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), Vector2.zero, new Vector2(0, 168));
-        Dots(art, "Rally", new[]
-        {
-            new[] { P(936, 192), P(1008, 600), P(1068, 912), P(1164, 912) },
-            new[] { P(1164, 912), P(1290, 912), P(1284, 690), P(1296, 540) },
-        }, Cyan, 12f, 33f);
-        var ring = NewImage("Bounce", art);
-        ring.sprite = K.Ring; ring.color = Cyan;
-        Place(ring.rectTransform, C, C, C, ToLocal(1164, 912), new Vector2(144, 36));
-        var ball = NewImage("Ball", art);
-        ball.sprite = K.Disc; ball.color = Sun;
-        Place(ball.rectTransform, C, C, C, ToLocal(936, 192), new Vector2(78, 78));
+        Place(ping.rectTransform, C, C, new Vector2(0f, 0.5f), ToLocal(150, 312), new Vector2(900, 270));
+        Place(pong.rectTransform, C, C, new Vector2(0f, 0.5f), ToLocal(312, 522), new Vector2(900, 270));
 
-        // ---- Play: a paddle standing on the floor; Settings: a pill under the logo
+        // ---- Play: a paddle, tilted, standing on its handle tip; Settings: a smaller pill under the logo
         var play = screen.Find("Play Button");
-        Place(play, C, C, C, Vector2.zero, new Vector2(420, 420));
-        StylePlayDisc(play);
-        PlaceAtCanvas(canvas, (RectTransform)play, 1500, 570);
+        StylePlayDisc(play, out var playDisc, out var playPaddle);
+        PlaceAtCanvas(canvas, (RectTransform)play, 1500, 850);
 
-        // Motion: logo drops in, then a ball loops along the dotted path, bounces on the ring and hits the paddle.
-        var intro = art.gameObject.GetComponent<ArcadeMenuIntro>();
-        if (intro == null) intro = art.gameObject.AddComponent<ArcadeMenuIntro>();
-        var playFace = play.GetComponentInChildren<UIPressFeedback>(true);
+        // ---- the ball and its effects live above the paddle (they fly in front of it)
+        DeleteChild(canvas, "ArcadeFx");
+        var fx = NewRect("ArcadeFx", canvas);
+        Stretch(fx, 0, 0, 0, 0);
+        fx.SetSiblingIndex(screen.GetSiblingIndex() + 1);
+        var trail = new Image[12];
+        for (var i = 0; i < trail.Length; i++)
+        {
+            var d = NewImage("Trail" + i, fx);
+            d.sprite = K.Disc; d.type = Image.Type.Simple; d.color = new Color(Cyan.r, Cyan.g, Cyan.b, 0.7f); d.enabled = false;
+            Place(d.rectTransform, C, C, C, Vector2.zero, new Vector2(15, 15));
+            trail[i] = d;
+        }
+        var impact = NewImage("Impact", fx);
+        impact.sprite = K.Ring; impact.type = Image.Type.Simple; impact.color = new Color(Lilac.r, Lilac.g, Lilac.b, 0.9f);
+        Place(impact.rectTransform, C, C, C, Vector2.zero, new Vector2(150, 150));
+        impact.gameObject.SetActive(false);
+        var ball = NewImage("Ball", fx);
+        ball.sprite = K.Disc; ball.type = Image.Type.Simple; ball.preserveAspect = true; ball.color = Sun;
+        Place(ball.rectTransform, C, C, C, Vector2.zero, new Vector2(66, 66));
+        ball.gameObject.SetActive(false);
+
+        var intro = fx.gameObject.GetComponent<ArcadeMenuIntro>();
+        if (intro == null) intro = fx.gameObject.AddComponent<ArcadeMenuIntro>();
         var introRef = intro;
+        var playFeedback = play.GetComponentInChildren<UIPressFeedback>(true);
+        var playLoader = play.GetComponentInChildren<SceneLoadButton>(true);
         Later.Add(() =>
         {
             var iso = new SerializedObject(introRef);
             SetRects(iso.FindProperty("_logoWords"), new[] { ping.rectTransform, pong.rectTransform });
-            iso.FindProperty("_tagline").objectReferenceValue = tag.rectTransform;
+            iso.FindProperty("_disc").objectReferenceValue = playDisc;
+            iso.FindProperty("_paddle").objectReferenceValue = playFeedback;
             iso.FindProperty("_ball").objectReferenceValue = ball.rectTransform;
-            iso.FindProperty("_ring").objectReferenceValue = ring.rectTransform;
-            iso.FindProperty("_paddle").objectReferenceValue = playFace;
-            var rally = art.Find("Rally");
-            var pts = new List<RectTransform>();
-            foreach (Transform d in rally) pts.Add((RectTransform)d);
-            SetRects(iso.FindProperty("_path"), pts.ToArray());
+            iso.FindProperty("_impactRing").objectReferenceValue = impact.rectTransform;
+            var tr = iso.FindProperty("_trail");
+            tr.arraySize = trail.Length;
+            for (var i = 0; i < trail.Length; i++) tr.GetArrayElementAtIndex(i).objectReferenceValue = trail[i];
             iso.ApplyModifiedPropertiesWithoutUndo();
+            if (playLoader != null)
+            {
+                var lso = new SerializedObject(playLoader);
+                lso.FindProperty("_strike").objectReferenceValue = introRef;
+                lso.ApplyModifiedPropertiesWithoutUndo();
+            }
         });
 
         var settings = screen.Find("Settings Button");
-        Place(settings, C, C, C, Vector2.zero, new Vector2(528, SecondaryH));
-        StylePill(settings, false, K.IconSettings, 528, SecondaryH, "SETTINGS");
-        PlaceAtCanvas(canvas, (RectTransform)settings, 384, 837);
+        Place(settings, C, C, C, Vector2.zero, new Vector2(450, 108));
+        StylePill(settings, false, K.IconSettings, 450, 108, "SETTINGS");
+        PlaceAtCanvas(canvas, (RectTransform)settings, 150 + 225, 790);
 
         StyleOptions(canvas.Find("OptionsScreen"));
         CleanLegacy(canvas);
@@ -531,63 +544,84 @@ public static class ArcadeSkin
         EditorUtility.SetDirty(button);
     }
 
-    // Big coral disc with a short handle: the paddle the title serves into.
-    static void StylePlayDisc(Transform group)
+    // The play paddle. The Button (and its invisible hit area) stays still; everything you see lives under
+    // "Paddle", whose pivot is the tip of the handle, so scale, tilt and tint act on one piece and swing like a grip.
+    const float PlayScale = 0.82f, PlayTilt = 12f;
+
+    static void StylePlayDisc(Transform group, out RectTransform disc, out RectTransform paddle)
     {
+        disc = null; paddle = null;
         var button = group.GetComponentInChildren<Button>(true);
         if (button == null) return;
         var border = group.Find("Border");
         if (border != null && border.GetComponent<Image>() != null) border.GetComponent<Image>().enabled = false;
+        DeleteChild(group, "Handle");
+
+        // group: disc (420) on top of a 132 px stub of handle; pivot at the tip, a little smaller and leaning back
+        var grt = (RectTransform)group;
+        Place(grt, C, C, new Vector2(0.5f, 0f), Vector2.zero, new Vector2(420, 552));
+        grt.localScale = new Vector3(PlayScale, PlayScale, 1f);
+        grt.localRotation = Quaternion.Euler(0f, 0f, PlayTilt);
 
         var face = (RectTransform)button.transform;
-        var img = button.GetComponent<Image>();
-        img.sprite = K.Disc; img.type = Image.Type.Simple; img.color = Coral; img.enabled = true; img.preserveAspect = true;
-        img.pixelsPerUnitMultiplier = 1f;
-        face.anchorMin = Vector2.zero; face.anchorMax = Vector2.one;
-        face.offsetMin = Vector2.zero; face.offsetMax = Vector2.zero;
-        face.localScale = Vector3.one;
-        button.targetGraphic = img;
-        img.raycastTarget = true;
+        Stretch(face, 0, 0, 0, 0);
+        face.pivot = new Vector2(0.5f, 0f);
+        face.localScale = Vector3.one; face.localRotation = Quaternion.identity;
+        foreach (Transform child in face)
+            if (child.name != "Paddle") child.gameObject.SetActive(false);     // the prefab's own icon and label
+        DeleteChild(face, "Paddle");
 
-        // The handle is part of the paddle: a child of the face, so scale, swing and tint act on one piece.
-        // It takes clicks too (they bubble up to the Button).
-        DeleteChild(group, "Handle");      // the old sibling version
-        DeleteChild(face, "Handle");
-        var handle = NewImage("Handle", face);
+        // invisible hit area covering disc and handle
+        var hit = button.GetComponent<Image>();
+        hit.sprite = K.Solid; hit.type = Image.Type.Simple; hit.color = new Color(1f, 1f, 1f, 0f); hit.enabled = true;
+        hit.raycastTarget = true;
+        button.targetGraphic = hit;
+
+        paddle = NewRect("Paddle", face);
+        Stretch(paddle, 0, 0, 0, 0);
+        paddle.pivot = new Vector2(0.5f, 0f);
+
+        var handle = NewImage("Handle", paddle);
         handle.sprite = K.Pill; handle.type = Image.Type.Sliced; handle.color = Coral;
         handle.pixelsPerUnitMultiplier = 128f / 84f;
-        handle.raycastTarget = true;
-        Place(handle.rectTransform, C, C, C, new Vector2(0, -261), new Vector2(84, 162));
-        handle.transform.SetAsFirstSibling();
-        // The paddle swings from the end of its handle, like a grip: pivot at the tip.
-        face.pivot = new Vector2(0.5f, (-342f + 210f) / 420f);
+        Place(handle.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), Vector2.zero, new Vector2(84, 162));
 
-        var icon = NewImage("Icon", face);
+        var d = NewImage("Disc", paddle);
+        d.sprite = K.Disc; d.type = Image.Type.Simple; d.preserveAspect = true; d.color = Coral;
+        Place(d.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), Vector2.zero, new Vector2(420, 420));
+        disc = d.rectTransform;
+
+        var icon = NewImage("Icon", d.transform);
         icon.sprite = K.IconPlay; icon.type = Image.Type.Simple; icon.preserveAspect = true; icon.color = Sun;
         Place(icon.rectTransform, C, C, C, new Vector2(0, 60), new Vector2(110, 110));
 
-        var text = face.GetComponentInChildren<TMP_Text>(true);
-        if (text != null)
-        {
-            Stretch(text.rectTransform, 0, 0, 0, 0);
-            text.rectTransform.offsetMax = new Vector2(0, -150);
-            T(text, Night, 120, "PLAY", K.Display, 0f);
-            text.alignment = TextAlignmentOptions.Center;
-            text.enableWordWrapping = false;
-            text.overflowMode = TextOverflowModes.Overflow;
-        }
+        var text = NewText("Label", d.transform);
+        T(text, Night, 120, "PLAY", K.Display, 0f);
+        text.alignment = TextAlignmentOptions.Center;
+        text.enableWordWrapping = false;
+        text.overflowMode = TextOverflowModes.Overflow;
+        Stretch(text.rectTransform, 0, 0, 0, 0);
+        text.rectTransform.offsetMax = new Vector2(0, -150);
+        text.raycastTarget = false;
 
         StyleSelectable(button);
-        button.transition = Selectable.Transition.None;      // UIPressFeedback tints face + handle together
-        EnsurePress(img.gameObject);
-        var press = img.gameObject.GetComponent<UIPressFeedback>();
+        button.transition = Selectable.Transition.None;      // UIPressFeedback tints disc and handle together
+        EnsurePress(face.gameObject);
+        var press = face.gameObject.GetComponent<UIPressFeedback>();
         var pso = new SerializedObject(press);
-        pso.FindProperty("_swing").floatValue = 5f;
-        pso.FindProperty("_hoverScale").floatValue = 1.05f;
+        pso.FindProperty("_visual").objectReferenceValue = paddle;
+        pso.FindProperty("_hoverScale").floatValue = 1.04f;
         pso.FindProperty("_pressScale").vector2Value = new Vector2(1.04f, 0.93f);
+        pso.FindProperty("_hoverAngle").floatValue = -5f;        // leans back, as if getting ready to hit
+        pso.FindProperty("_pressAngle").floatValue = -9f;
+        pso.FindProperty("_releaseKick").floatValue = 520f;      // and swings through on release
+        pso.FindProperty("_releaseShove").vector2Value = new Vector2(-220f, 170f);
+        pso.FindProperty("_breathAngle").floatValue = 1.8f;      // idle: a slow sway and a tiny swell
+        pso.FindProperty("_breathScale").floatValue = 0.012f;
+        pso.FindProperty("_breathPeriod").floatValue = 3.6f;
         var tint = pso.FindProperty("_tint");
         tint.arraySize = 2;
-        tint.GetArrayElementAtIndex(0).objectReferenceValue = img;
+        tint.GetArrayElementAtIndex(0).objectReferenceValue = d;
         tint.GetArrayElementAtIndex(1).objectReferenceValue = handle;
         pso.ApplyModifiedPropertiesWithoutUndo();
         EditorUtility.SetDirty(button);
@@ -770,7 +804,7 @@ public static class ArcadeSkin
     static TextMeshProUGUI LogoWord(Transform parent, string name, string text, Color color)
     {
         var t = NewText(name, parent);
-        T(t, color, 288, text, ArcadeSkin.K.Display, 0f);
+        T(t, color, 252, text, ArcadeSkin.K.Display, 0f);
         t.alignment = TextAlignmentOptions.MidlineLeft;
         t.enableWordWrapping = false;
         t.overflowMode = TextOverflowModes.Overflow;
@@ -943,6 +977,18 @@ public static class ArcadeSkin
         if (img == null) img = rt.gameObject.AddComponent<Image>();
         img.raycastTarget = false;
         return img;
+    }
+
+    static ArcadeArc NewArc(string name, Transform parent, Vector2 centre, float radius, float thickness, float from, float to, Color color)
+    {
+        var rt = NewRect(name, parent);
+        Stretch(rt, 0, 0, 0, 0);
+        var arc = rt.GetComponent<ArcadeArc>();
+        if (arc == null) arc = rt.gameObject.AddComponent<ArcadeArc>();
+        arc.raycastTarget = false;
+        arc.color = color;
+        arc.Set(centre, radius, thickness, from, to);
+        return arc;
     }
 
     static TextMeshProUGUI NewText(string name, Transform parent)

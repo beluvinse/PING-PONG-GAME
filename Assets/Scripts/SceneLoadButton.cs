@@ -10,6 +10,9 @@ public class SceneLoadButton : MonoBehaviour
 {
     [SerializeField] private string _sceneName = "Game";
 
+    [Tooltip("Optional: plays a short strike animation first, and loads the scene right after it.")]
+    [SerializeField] private ArcadeMenuIntro _strike;
+
     [Header("Transition (seconds)")]
     [Tooltip("Black circle closing in over the current scene.")]
     [SerializeField] private float _closeDuration = 0.45f;
@@ -25,6 +28,16 @@ public class SceneLoadButton : MonoBehaviour
     }
 
     public void Load()
+    {
+        if (_strike != null)
+        {
+            if (!_strike.Busy) _strike.StrikeAndThen(LoadNow);
+            return;
+        }
+        LoadNow();
+    }
+
+    private void LoadNow()
     {
         SceneTransition.LoadScene(_sceneName, _blackHold, _closeDuration, _openDuration);
     }

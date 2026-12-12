@@ -150,9 +150,16 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: fa8afe9c32d0bb9468c644257b982ea4, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  _visual: {fileID: 0}
   _hoverScale: 1.03
   _pressScale: {x: 1.05, y: 0.9}
-  _swing: 0
+  _hoverAngle: 0
+  _pressAngle: 0
+  _releaseKick: 0
+  _releaseShove: {x: 0, y: 0}
+  _breathAngle: 0
+  _breathScale: 0
+  _breathPeriod: 3.4
   _tint: []
   _hoverLighten: 0.14
   _pressDarken: 0.16
