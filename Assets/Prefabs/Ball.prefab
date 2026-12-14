@@ -268,14 +268,14 @@ MonoBehaviour:
   _landingMarginX: 0.25
   _landingMarginZ: 0.15
   _minAssistLift: 0.6
-  _playerHitColor: {r: 0.9, g: 0.35, b: 0.3, a: 1}
-  _aiHitColor: {r: 0.35, g: 0.5, b: 0.95, a: 1}
+  _playerHitColor: {r: 1, g: 0.3529412, b: 0.30980393, a: 1}
+  _aiHitColor: {r: 0.56078434, g: 0.7490196, b: 1, a: 1}
   _minHitShake: 0.008
   _maxHitShake: 0.02
   _shakeSwingReference: 12
   _shadowColor: {r: 0, g: 0, b: 0, a: 0.4}
-  _landingMarkerColor: {r: 1, g: 0.5, b: 0.35, a: 0.75}
-  _landingAlignedColor: {r: 0.35, g: 0.9, b: 0.45, a: 0.85}
+  _landingMarkerColor: {r: 0.56078434, g: 0.7490196, b: 1, a: 0.8}
+  _landingAlignedColor: {r: 1, g: 0.7882353, b: 0.23529412, a: 0.9}
   _shadowMaxHeight: 0.8
   _alignThresholdZ: 0.18
 --- !u!135 &6902005455477080651

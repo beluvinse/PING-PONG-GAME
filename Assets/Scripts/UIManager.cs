@@ -189,7 +189,12 @@ public class UIManager : MonoBehaviour
         _matchController.OnRallyStarted += OnRallyStarted;
         _matchController.OnMatchOver += OnMatchOver;
         _matchController.OnMatchStarted += OnMatchStarted;
-        if (_matchController.Countdown != null) _matchController.Countdown.Finished += OnCountdownFinished;
+        if (_matchController.Countdown != null)
+        {
+            _matchController.Countdown.Finished += OnCountdownFinished;
+            _matchController.Countdown.Started += OnCountdownStarted;
+            _matchController.Countdown.GoLeaving += OnCountdownGoLeaving;
+        }
 
         if (_resumeButton != null) _resumeButton.onClick.AddListener(OnResumeClicked);
         if (_restartButton != null) _restartButton.onClick.AddListener(OnRestartClicked);
@@ -209,7 +214,8 @@ public class UIManager : MonoBehaviour
         // Closing is always allowed; it is opening that has conditions.
         if (_pausePanel.activeSelf)
         {
-            SetPaused(false);
+            var st = _pausePanel.GetComponent<ArcadeStagger>();
+            SetPaused(st != null && st.Closing);                 // pressed again while leaving = come back
             return;
         }
 
@@ -241,7 +247,25 @@ public class UIManager : MonoBehaviour
     /// </summary>
     private void SetPaused(bool paused)
     {
-        _pausePanel.SetActive(paused);
+        var leaving = _pausePanel.GetComponent<ArcadeStagger>();
+        if (paused)
+        {
+            var wasLeaving = leaving != null && leaving.Closing;
+            if (leaving != null) leaving.CancelOut();            // reopened while it was still leaving
+            _pausePanel.SetActive(true);
+            if (wasLeaving) _pausePanel.GetComponent<ArcadePauseScore>()?.Begin();
+        }
+        else if (leaving != null && _pausePanel.activeSelf)
+        {
+            // The menu leaves the way it came in; the match is already running underneath.
+            if (!leaving.Closing)
+            {
+                _pausePanel.GetComponent<ArcadePauseScore>()?.PlayResume();     // the frozen arc finishes as the menu leaves
+                leaving.PlayOut(() => _pausePanel.SetActive(false));
+            }
+        }
+        else _pausePanel.SetActive(false);
+
         Time.timeScale = paused ? 0f : 1f;
         _panelAnimations.ShowHud(!paused);
     }
@@ -510,8 +534,12 @@ public class UIManager : MonoBehaviour
         // screen is actually up.
             _panelAnimations.StartRally();
 
-        _panelAnimations.ShowServerInfo();
+        // With a countdown coming, the serve sign is held for the whole count instead (see OnCountdownStarted).
+        if (!_matchController.CountdownPending) _panelAnimations.ShowServerInfo();
     }
+
+    private void OnCountdownStarted() => _panelAnimations.ShowServerInfoHeld();
+    private void OnCountdownGoLeaving() => _panelAnimations.HideServerInfo();
 
     private void OnPointWon(MatchController.Side scorerSide)
     {
@@ -874,7 +902,12 @@ public class UIManager : MonoBehaviour
         _matchController.OnPointWon -= OnPointWon;
         _matchController.OnRallyStarted -= OnRallyStarted;
         _matchController.OnMatchStarted -= OnMatchStarted;
-        if (_matchController.Countdown != null) _matchController.Countdown.Finished -= OnCountdownFinished;
+        if (_matchController.Countdown != null)
+        {
+            _matchController.Countdown.Finished -= OnCountdownFinished;
+            _matchController.Countdown.Started -= OnCountdownStarted;
+            _matchController.Countdown.GoLeaving -= OnCountdownGoLeaving;
+        }
         _matchController.OnMatchOver -= OnMatchOver;
 
         foreach (var button in new[] { _resumeButton, _restartButton, _settingsButton, _pauseMenuButton })

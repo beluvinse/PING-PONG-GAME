@@ -5,7 +5,7 @@ using UnityEngine;
 public static class ArcadeFx
 {
     static readonly Color Sun = ArcadeAssets.H("FFC93C"), Coral = ArcadeAssets.H("FF5A4F"),
-                          Cyan = ArcadeAssets.H("2FD8E0"), Lilac = ArcadeAssets.H("EDE7F7"), Violet = ArcadeAssets.H("3D2C85");
+                          Cyan = ArcadeAssets.H("8FBFFF"), Lilac = ArcadeAssets.H("EDE7F7"), Violet = ArcadeAssets.H("3D2C85");
 
     [MenuItem("Tools/Ping Pong/Apply Arcade FX")]
     public static void ApplyMenu() { ApplyToOpenScene(); }

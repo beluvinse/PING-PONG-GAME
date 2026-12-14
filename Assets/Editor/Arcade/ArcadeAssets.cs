@@ -17,11 +17,11 @@ public static class ArcadeAssets
     public const string DisplayTtf = "Assets/Art/Fonts/BagelFatOne-Regular.ttf";
     public const string LabelTtf = "Assets/Art/Fonts/MPLUSRounded1c-ExtraBold.ttf";
 
-    public static readonly Color Night = H("241552");
+    public static readonly Color Night = H("2C1249");      // a plum violet: the one background of every screen
     public static readonly Color Floor = H("17093A");
     public static readonly Color Violet = H("3D2C85");
     public static readonly Color Coral = H("FF5A4F");
-    public static readonly Color Cyan = H("2FD8E0");
+    public static readonly Color Cyan = H("8FBFFF");
     public static readonly Color Sun = H("FFC93C");
     public static readonly Color Lilac = H("EDE7F7");
 

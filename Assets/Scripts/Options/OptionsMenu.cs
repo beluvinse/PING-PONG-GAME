@@ -17,6 +17,7 @@ public class OptionsMenu : MonoBehaviour
     [SerializeField] private OptionSwatchGroup _expressionGroup;
     [SerializeField] private Image _previewBody;
     [SerializeField] private Image _previewFace;
+    [SerializeField] private AvatarPreviewFx _previewFx;
 
     [Header("Buttons")]
     [SerializeField] private Button _backButton;
@@ -97,7 +98,8 @@ public class OptionsMenu : MonoBehaviour
         GameOptions.SkinIndex = index;
         GameOptions.SkinSprite = SpriteName(SwatchSprite(_skinGroup, index));
         GameOptions.Save();
-        RefreshPreview();
+        if (_previewFx != null) _previewFx.ChangeSkin(SwatchSprite(_skinGroup, index));
+        else RefreshPreview();
     }
 
     private void OnExpressionPicked(int index)
@@ -105,7 +107,8 @@ public class OptionsMenu : MonoBehaviour
         GameOptions.ExpressionIndex = index;
         GameOptions.ExpressionSprite = SpriteName(SwatchSprite(_expressionGroup, index));
         GameOptions.Save();
-        RefreshPreview();
+        if (_previewFx != null) _previewFx.ChangeExpression(SwatchSprite(_expressionGroup, index));
+        else RefreshPreview();
     }
 
     private void RefreshPreview()
@@ -113,6 +116,11 @@ public class OptionsMenu : MonoBehaviour
         var skin = _skinGroup != null ? _skinGroup.Selected : GameOptions.SkinIndex;
         var expression = _expressionGroup != null ? _expressionGroup.Selected : GameOptions.ExpressionIndex;
 
+        if (_previewFx != null)
+        {
+            _previewFx.Snap(SwatchSprite(_skinGroup, skin), SwatchSprite(_expressionGroup, expression));
+            return;
+        }
         ShowSprite(_previewBody, SwatchSprite(_skinGroup, skin));
         ShowSprite(_previewFace, SwatchSprite(_expressionGroup, expression));
     }

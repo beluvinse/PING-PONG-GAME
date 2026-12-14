@@ -61,6 +61,9 @@ public class MatchController : MonoBehaviour
     private BaseMatchState _currentState;
     private bool _countdownPending;
 
+    /// <summary>True while the next serve is still waiting for the start countdown (read-only).</summary>
+    public bool CountdownPending => _countdownPending;
+
     private void Start()
     {
         if (!_autoStart) return;

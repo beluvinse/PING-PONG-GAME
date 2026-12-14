@@ -36,7 +36,7 @@ public static class ArcadeSkin
             var root = PrefabUtility.LoadPrefabContents(path);
             try
             {
-                if (path.EndsWith("Button.prefab")) StylePill(root.transform, false, null, 0, 0);
+                if (path.EndsWith("Button.prefab")) StylePill(root.transform, false, 0, 0);
                 else if (path.EndsWith("Player.prefab")) StyleHudCard(root.transform, Coral, "YOU");
                 else StyleOptions(root.transform);
                 CleanLegacy(root.transform);
@@ -50,6 +50,7 @@ public static class ArcadeSkin
         ApplyFx();
         TintGameMaterials();
         AssetDatabase.SaveAssets();
+        MenuBackdrop();                      // needs the finished table materials, so it goes last
         Debug.Log("Arcade skin applied.");
     }
 
@@ -62,10 +63,12 @@ public static class ArcadeSkin
 
         var cam = Camera.main;
         if (cam != null) { cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = Night; }
+        foreach (var sceneLight in Object.FindObjectsOfType<Light>(true)) sceneLight.color = Lilac;     // the cream light tinted everything warm
         var bg = FindInScene(scene, "menu");
         if (bg != null) bg.gameObject.SetActive(false);
 
         var screen = canvas.Find("MenuScreen");
+        Stretch((RectTransform)screen, 0, 0, 0, 0);        // it was a small off-centre box; buttons anchor to the screen now
 
         DeleteChild(canvas, "MenuArt");
 
@@ -76,42 +79,48 @@ public static class ArcadeSkin
         title.localRotation = Quaternion.identity;
         DeleteChild(title, "Text"); DeleteChild(title, "Ping"); DeleteChild(title, "Pong"); DeleteChild(title, "Tagline");
 
-        // ---- background is one continuous Night; the logo sits left, the paddle right
+        // ---- title in one line at the top, a small bounce arc over it, the game's own table underneath
         var art = Fresh(canvas, "ArcadeArt");
         art.SetSiblingIndex(0);
-        // Two big sweeping arcs behind everything: pure decoration, much quieter than the ball.
-        // (Centre and radius come from a circle fitted to the reference sweep, in canvas units from the centre.)
-        var sweep1 = NewArc("Sweep", art, new Vector2(-572f, 801f), 1332f, 20f, -125f, 8f, new Color(Cyan.r, Cyan.g, Cyan.b, 0.16f));
-        sweep1.SetMotion(7f, 9f, 0f, 0.22f, 6f);        // breathes a few pixels and swells in opacity, slowly
-        var sweep2 = NewArc("SweepThin", art, new Vector2(-572f, 801f), 1392f, 7f, -125f, 8f, new Color(Cyan.r, Cyan.g, Cyan.b, 0.08f));
-        sweep2.SetMotion(9f, 11f, 2.2f, 0.3f, 7.5f);
         var ping = LogoWord(art, "Ping", "PING", Sun);
         var pong = LogoWord(art, "Pong", "PONG", Coral);
-        Place(ping.rectTransform, C, C, new Vector2(0f, 0.5f), ToLocal(150, 312), new Vector2(900, 270));
-        Place(pong.rectTransform, C, C, new Vector2(0f, 0.5f), ToLocal(312, 522), new Vector2(900, 270));
+        ping.alignment = TextAlignmentOptions.MidlineRight;
+        Place(ping.rectTransform, TitleAnchor, TitleAnchor, new Vector2(1f, 0.5f), new Vector2(-85f, 0f), new Vector2(900, 270));
+        Place(pong.rectTransform, TitleAnchor, TitleAnchor, new Vector2(0f, 0.5f), new Vector2(-21f, 0f), new Vector2(900, 270));
 
-        // ---- Play: a paddle, tilted, standing on its handle tip; Settings: a smaller pill under the logo
+        // ---- Play: a wide pill on the table; Settings: a smaller one under it
         var play = screen.Find("Play Button");
-        StylePlayDisc(play, out var playDisc, out var playPaddle);
-        PlaceAtCanvas(canvas, (RectTransform)play, 1500, 850);
+        play.localRotation = Quaternion.identity; play.localScale = Vector3.one;
+        var playButton = play.GetComponentInChildren<Button>(true);
+        DeleteChild(playButton.transform, "Paddle");                      // the previous layout's paddle
+        foreach (Transform child in playButton.transform) child.gameObject.SetActive(true);
+        var oldPress = playButton.GetComponent<UIPressFeedback>();
+        if (oldPress != null)
+        {
+            var fresh = new GameObject("tmp", typeof(RectTransform));
+            EditorUtility.CopySerialized(fresh.AddComponent<UIPressFeedback>(), oldPress);
+            Object.DestroyImmediate(fresh);
+        }
+        Place(play, PlayAnchor, PlayAnchor, C, Vector2.zero, new Vector2(620, 180));
+        StylePill(play, true, 620, 180, "PLAY");
+        playButton.transition = Selectable.Transition.ColorTint;
+        playButton.GetComponent<Image>().color = Sun;
+        var playText = playButton.GetComponentInChildren<TMP_Text>(true);
+        if (playText != null) { playText.fontSize = 112; playText.gameObject.SetActive(true); }
 
         // ---- the ball and its effects live above the paddle (they fly in front of it)
         DeleteChild(canvas, "ArcadeFx");
         var fx = NewRect("ArcadeFx", canvas);
         Stretch(fx, 0, 0, 0, 0);
         fx.SetSiblingIndex(screen.GetSiblingIndex() + 1);
-        var trail = new Image[12];
+        var trail = new Image[36];
         for (var i = 0; i < trail.Length; i++)
         {
             var d = NewImage("Trail" + i, fx);
-            d.sprite = K.Disc; d.type = Image.Type.Simple; d.color = new Color(Cyan.r, Cyan.g, Cyan.b, 0.7f); d.enabled = false;
-            Place(d.rectTransform, C, C, C, Vector2.zero, new Vector2(15, 15));
+            d.sprite = K.Disc; d.type = Image.Type.Simple; d.color = Cyan; d.enabled = false; d.raycastTarget = false;
+            Place(d.rectTransform, C, C, C, Vector2.zero, new Vector2(18, 18));
             trail[i] = d;
         }
-        var impact = NewImage("Impact", fx);
-        impact.sprite = K.Ring; impact.type = Image.Type.Simple; impact.color = new Color(Lilac.r, Lilac.g, Lilac.b, 0.9f);
-        Place(impact.rectTransform, C, C, C, Vector2.zero, new Vector2(150, 150));
-        impact.gameObject.SetActive(false);
         var ball = NewImage("Ball", fx);
         ball.sprite = K.Disc; ball.type = Image.Type.Simple; ball.preserveAspect = true; ball.color = Sun;
         Place(ball.rectTransform, C, C, C, Vector2.zero, new Vector2(66, 66));
@@ -120,37 +129,108 @@ public static class ArcadeSkin
         var intro = fx.gameObject.GetComponent<ArcadeMenuIntro>();
         if (intro == null) intro = fx.gameObject.AddComponent<ArcadeMenuIntro>();
         var introRef = intro;
-        var playFeedback = play.GetComponentInChildren<UIPressFeedback>(true);
-        var playLoader = play.GetComponentInChildren<SceneLoadButton>(true);
         Later.Add(() =>
         {
             var iso = new SerializedObject(introRef);
-            SetRects(iso.FindProperty("_logoWords"), new[] { ping.rectTransform, pong.rectTransform });
-            iso.FindProperty("_disc").objectReferenceValue = playDisc;
-            iso.FindProperty("_paddle").objectReferenceValue = playFeedback;
+            SetRects(iso.FindProperty("_logoWords"), new[] { ping.rectTransform, pong.rectTransform });   // PING first
             iso.FindProperty("_ball").objectReferenceValue = ball.rectTransform;
-            iso.FindProperty("_impactRing").objectReferenceValue = impact.rectTransform;
             var tr = iso.FindProperty("_trail");
             tr.arraySize = trail.Length;
             for (var i = 0; i < trail.Length; i++) tr.GetArrayElementAtIndex(i).objectReferenceValue = trail[i];
             iso.ApplyModifiedPropertiesWithoutUndo();
-            if (playLoader != null)
-            {
-                var lso = new SerializedObject(playLoader);
-                lso.FindProperty("_strike").objectReferenceValue = introRef;
-                lso.ApplyModifiedPropertiesWithoutUndo();
-            }
         });
 
         var settings = screen.Find("Settings Button");
-        Place(settings, C, C, C, Vector2.zero, new Vector2(450, 108));
-        StylePill(settings, false, K.IconSettings, 450, 108, "SETTINGS");
-        PlaceAtCanvas(canvas, (RectTransform)settings, 150 + 225, 790);
+        settings.localRotation = Quaternion.identity; settings.localScale = Vector3.one;
+        Place(settings, SettingsAnchor, SettingsAnchor, C, Vector2.zero, new Vector2(360, 80));
+        StylePill(settings, false, 360, 80, "SETTINGS");
+        var settingsText = settings.GetComponentInChildren<TMP_Text>(true);
+        if (settingsText != null) settingsText.fontSize = 36;
 
         StyleOptions(canvas.Find("OptionsScreen"));
         CleanLegacy(canvas);
         FlushPlacements();
         Save(scene);
+    }
+
+    static readonly Vector2 TitleAnchor = new Vector2(0.5f, 0.722f), PlayAnchor = new Vector2(0.5f, 0.285f), SettingsAnchor = new Vector2(0.5f, 0.13f);
+    const string BackdropPath = "Assets/Art/UI/Arcade/MenuTable.png";
+
+    // The menu stands on the very table you play on: a picture of the Game scene's table, taken with the
+    // game's own camera, on a transparent background.
+    static void MenuBackdrop()
+    {
+        if (SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null) RenderTableBackdrop();
+        if (!System.IO.File.Exists(BackdropPath)) { Debug.LogWarning("Arcade skin: no table picture for the menu (needs graphics)."); return; }
+
+        var scene = EditorSceneManager.OpenScene(MenuScene, OpenSceneMode.Single);
+        var art = FindRoot(scene, "Canvas").transform.Find("ArcadeArt");
+        var img = NewImage("TableBackdrop", art);
+        img.transform.SetAsFirstSibling();
+        img.sprite = AssetDatabase.LoadAssetAtPath<Sprite>(BackdropPath);
+        img.type = Image.Type.Simple; img.color = Color.white; img.raycastTarget = false;
+        var rt = img.rectTransform;
+        rt.anchorMin = new Vector2(0.5f, 0f); rt.anchorMax = new Vector2(0.5f, 1f); rt.pivot = C;
+        rt.anchoredPosition = Vector2.zero; rt.sizeDelta = new Vector2(1920f, 0f);
+        var fit = img.GetComponent<AspectRatioFitter>();                 // scales with screen height, like the game camera
+        if (fit == null) fit = img.gameObject.AddComponent<AspectRatioFitter>();
+        fit.aspectMode = AspectRatioFitter.AspectMode.HeightControlsWidth;
+        fit.aspectRatio = 16f / 9f;
+        Save(scene);
+    }
+
+    static void RenderTableBackdrop()
+    {
+        var scene = EditorSceneManager.OpenScene(GameScene, OpenSceneMode.Single);
+        var cam = Camera.main;
+        if (cam == null) return;
+        foreach (var r in Object.FindObjectsOfType<Renderer>(true))
+        {
+            var isTable = false;
+            for (var t = r.transform; t != null; t = t.parent) if (t.name == "Table") isTable = true;
+            if (!isTable) r.enabled = false;                             // never saved: the scene is discarded
+        }
+
+        const int w = 1920, h = 1080;
+        var rtex = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32) { antiAliasing = 8 };
+        Color[] Shot(Color background)
+        {
+            cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = background;
+            cam.targetTexture = rtex; cam.Render();
+            RenderTexture.active = rtex;
+            var t = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            t.ReadPixels(new Rect(0, 0, w, h), 0, 0); t.Apply();
+            var px = t.GetPixels();
+            Object.DestroyImmediate(t);
+            RenderTexture.active = null; cam.targetTexture = null;
+            return px;
+        }
+        // Drawn over black and over white: what differs is see-through, whatever the shaders do with alpha.
+        var onBlack = Shot(Color.black);
+        var onWhite = Shot(Color.white);
+        rtex.Release();
+        for (var i = 0; i < onBlack.Length; i++)
+        {
+            var b = onBlack[i]; var wc = onWhite[i];
+            var a = Mathf.Clamp01(1f - ((wc.r - b.r) + (wc.g - b.g) + (wc.b - b.b)) / 3f);
+            var c = a > 0.001f ? new Color(onBlack[i].r, onBlack[i].g, onBlack[i].b) : Color.clear;
+            if (a > 0.001f && a < 0.999f) { c.r /= a; c.g /= a; c.b /= a; }
+            c.a = a;
+            onBlack[i] = c;
+        }
+        var outTex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+        outTex.SetPixels(onBlack); outTex.Apply();
+        System.IO.File.WriteAllBytes(BackdropPath, outTex.EncodeToPNG());
+        Object.DestroyImmediate(outTex);
+
+        AssetDatabase.ImportAsset(BackdropPath, ImportAssetOptions.ForceUpdate);
+        var imp = (TextureImporter)AssetImporter.GetAtPath(BackdropPath);
+        imp.textureType = TextureImporterType.Sprite;
+        imp.spriteImportMode = SpriteImportMode.Single;
+        imp.alphaIsTransparency = true;
+        imp.mipmapEnabled = false;
+        imp.maxTextureSize = 2048;
+        imp.SaveAndReimport();
     }
 
     static void SkinGame()
@@ -161,6 +241,7 @@ public static class ArcadeSkin
         // 3D: the painted room stays off (renderers, not objects: the walls are colliders).
         var cam = Camera.main;
         if (cam != null) { cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = Night; }
+        foreach (var sceneLight in Object.FindObjectsOfType<Light>(true)) sceneLight.color = Lilac;     // the cream light tinted everything warm
         var painted = FindInScene(scene, "Background");
         if (painted != null && painted.GetComponent<MeshRenderer>() != null) painted.gameObject.SetActive(false);
         var env = FindInScene(scene, "Environment");
@@ -191,6 +272,8 @@ public static class ArcadeSkin
 
         var info = panel.Find("Server Info");
         info.GetComponent<Image>().enabled = false;
+        var infoGroup = info.GetComponent<CanvasGroup>();           // an earlier version hid it in the editor
+        if (infoGroup != null && infoGroup.alpha == 0f) infoGroup.alpha = 1f;
         var server = info.Find("Server");
         PillImage(server.GetComponent<Image>(), Coral, 150f);    // UIManager tints it per server
         Stretch(server.GetComponent<RectTransform>(), 0, 0, 0, 0);
@@ -213,26 +296,66 @@ public static class ArcadeSkin
         var scored = panel.Find("Scored");
         if (scored != null) T(scored.GetComponent<TMP_Text>(), Lilac, 70, null, K.Display, 0f);
 
-        // ---- countdown
+        // ---- the big "POINT!" after a rally; it sits under the pause and results screens in the UI order
+        var bannerRt = NewRect("PointBanner", ui);
+        Stretch(bannerRt, 0, 0, 0, 0);
+        bannerRt.SetSiblingIndex(ui.Find("Countdown").GetSiblingIndex());
+        var pointLabel = NewText("Label", bannerRt);
+        T(pointLabel, Coral, 300, "POINT!", K.Display, 0f);
+        pointLabel.fontSharedMaterial = K.Display.material;
+        pointLabel.alignment = TextAlignmentOptions.Center;
+        pointLabel.enableWordWrapping = false;
+        pointLabel.overflowMode = TextOverflowModes.Overflow;
+        pointLabel.raycastTarget = false;
+        Place(pointLabel.rectTransform, C, C, C, new Vector2(0f, 100f), new Vector2(1400, 400));
+        pointLabel.enabled = false;                                // shown only for a moment after a point
+        var banner = bannerRt.GetComponent<PointBanner>();
+        if (banner == null) banner = bannerRt.gameObject.AddComponent<PointBanner>();
+        var bannerSo = new SerializedObject(banner);
+        bannerSo.FindProperty("_matchController").objectReferenceValue = matchCtl;
+        bannerSo.FindProperty("_label").objectReferenceValue = pointLabel;
+        bannerSo.FindProperty("_playerColor").colorValue = Coral;
+        bannerSo.FindProperty("_opponentColor").colorValue = Cyan;
+        bannerSo.ApplyModifiedPropertiesWithoutUndo();
+
+        // ---- countdown: a big number that bounces in like a ping-pong ball
         var countdown = ui.Find("Countdown");
         var cdImage = countdown.GetComponent<Image>();
         cdImage.sprite = null;
         cdImage.enabled = false;
+        DeleteChild(countdown, "Serve");            // an earlier version put its own serve line here
+        DeleteChild(countdown, "ServeAccent");
         var cdLabel = NewText("Label", countdown);
-        Stretch(cdLabel.rectTransform, 0, 0, 0, 0);
-        T(cdLabel, Sun, 500, "3", K.Display, 0f);
-        cdLabel.fontSharedMaterial = K.Countdown;
+        T(cdLabel, Sun, 500, "3", K.Display, 0f);                  // plain Bagel: no outline
+        cdLabel.fontSharedMaterial = K.Display.material;
         cdLabel.alignment = TextAlignmentOptions.Center;
         cdLabel.enableWordWrapping = false;
         cdLabel.overflowMode = TextOverflowModes.Overflow;
+        cdLabel.raycastTarget = false;
+        Place(cdLabel.rectTransform, C, C, C, new Vector2(0f, 100f), new Vector2(1000, 620));   // raised, clear of the paddle
         var cdSo = new SerializedObject(countdown.GetComponent<StartCountdown>());
         cdSo.FindProperty("_label").objectReferenceValue = cdLabel;
+        cdSo.FindProperty("_popIn").floatValue = 0.56f;           // the bounce; in + hold + out still add up to the original 1.16 s a step
+        cdSo.FindProperty("_hold").floatValue = 0.4f;
+        cdSo.FindProperty("_popOut").floatValue = 0.2f;
         cdSo.ApplyModifiedPropertiesWithoutUndo();
+
+        GiveBluePaddleItsOwnMaterial();
+
+        // The serve pill is tinted per server by the game: coral for the player, cyan for the CPU.
+        var uiMgr = Object.FindObjectOfType<UIManager>(true);
+        if (uiMgr != null)
+        {
+            var uo = new SerializedObject(uiMgr);
+            uo.FindProperty("_redColor").colorValue = Coral;
+            uo.FindProperty("_blueColor").colorValue = Cyan;
+            uo.ApplyModifiedPropertiesWithoutUndo();
+        }
 
         // ---- pause
         var pause = ui.Find("Pause");
         var pauseBg = pause.GetComponent<Image>();
-        pauseBg.sprite = K.Solid; pauseBg.type = Image.Type.Simple; pauseBg.color = new Color(Floor.r, Floor.g, Floor.b, 0.96f);
+        pauseBg.sprite = K.Solid; pauseBg.type = Image.Type.Simple; pauseBg.color = new Color(Night.r, Night.g, Night.b, 0.97f);
         pauseBg.preserveAspect = false;
 
         var pauseTitle = pause.Find("Pause");
@@ -247,26 +370,73 @@ public static class ArcadeSkin
         pauseText.alignment = TextAlignmentOptions.MidlineLeft;
         pauseText.enableWordWrapping = false;
         Place(pauseText.rectTransform, C, C, new Vector2(0f, 0.5f), ToLocal(120, 216), new Vector2(1100, 240));
-        Dots(pauseArt, "Frozen", new[] { new[] { P(900, 900), P(1050, 600), P(1230, 510), P(1410, 510) } }, Cyan, 12f, 33f, 1f);
-        Dots(pauseArt, "Predicted", new[] { new[] { P(1410, 510), P(1590, 510), P(1770, 560), P(1920, 900) } }, Cyan, 12f, 33f, 0.3f);
-        var bigBall = NewImage("Ball", pauseArt);
-        bigBall.sprite = K.Disc; bigBall.color = Sun;
-        Place(bigBall.rectTransform, C, C, C, ToLocal(1410, 510), new Vector2(504, 504));
-        foreach (var dx in new[] { -30f, 30f })
+        // Score card on the right: CURRENT SCORE, the two discs and the ball frozen at the top of its arc.
+        var score = Fresh(pauseArt, "Score");
+        var heading = NewRect("Heading", score);
+        Place(heading, C, C, C, ToLocal(1412, 220), new Vector2(1000, 80));
+        var headText = NewText("Text", heading);
+        T(headText, Lilac, 44, "CURRENT SCORE", K.Label, 10f);
+        headText.alignment = TextAlignmentOptions.Center; headText.enableWordWrapping = false; headText.raycastTarget = false;
+        Place(headText.rectTransform, C, C, C, Vector2.zero, new Vector2(700, 80));
+        foreach (var lx in new[] { -324f, 333f })
         {
-            var bar = NewImage(dx < 0 ? "BarL" : "BarR", pauseArt);
-            bar.sprite = K.Pill; bar.type = Image.Type.Sliced; bar.color = Night;
-            bar.pixelsPerUnitMultiplier = 128f / 66f;
-            Place(bar.rectTransform, C, C, C, ToLocal(1410 + dx * 2, 510), new Vector2(66, 228));
+            var line = NewImage(lx < 0 ? "LineL" : "LineR", heading);
+            line.sprite = K.Pill; line.type = Image.Type.Sliced; line.color = H("8E80C9");
+            line.pixelsPerUnitMultiplier = 128f / 8f;
+            Place(line.rectTransform, C, C, C, new Vector2(lx, 0f), new Vector2(110, 8));
         }
+        TMP_Text[] numbers = new TMP_Text[2]; RectTransform[] discs = new RectTransform[2];
+        for (var k = 0; k < 2; k++)
+        {
+            var group = NewRect(k == 0 ? "You" : "Cpu", score);
+            Place(group, C, C, C, k == 0 ? ToLocal(1203, 552) : ToLocal(1602, 556), new Vector2(292, 292));
+            var disc = NewImage("Disc", group);
+            disc.sprite = K.Disc; disc.color = k == 0 ? Coral : Cyan;
+            Stretch(disc.rectTransform, 0, 0, 0, 0);
+            var num = NewText("Number", group);
+            T(num, Night, 200, "0", K.Display, 0f);
+            num.alignment = TextAlignmentOptions.Center; num.enableWordWrapping = false; num.raycastTarget = false;
+            num.overflowMode = TextOverflowModes.Overflow;
+            Stretch(num.rectTransform, 0, 0, 0, 0);
+            var lab = NewText("Label", group);
+            T(lab, Lilac, 46, k == 0 ? "YOU" : "CPU", K.Label, 7f);
+            lab.alignment = TextAlignmentOptions.Center; lab.enableWordWrapping = false; lab.raycastTarget = false;
+            Place(lab.rectTransform, C, C, C, new Vector2(0f, -193f), new Vector2(320, 70));
+            numbers[k] = num; discs[k] = group;
+        }
+        var trail = NewRect("Trail", score); Stretch(trail, 0, 0, 0, 0);
+        var dotRects = new RectTransform[26];
+        for (var d = 0; d < dotRects.Length; d++)
+        {
+            var dot = NewImage("Dot" + d, trail);
+            dot.sprite = K.Disc; dot.color = Cyan;
+            Place(dot.rectTransform, C, C, C, Vector2.zero, new Vector2(12, 12));
+            dotRects[d] = dot.rectTransform;
+        }
+        var ball = NewImage("Ball", score);
+        ball.sprite = K.Disc; ball.color = Sun;
+        Place(ball.rectTransform, C, C, C, Vector2.zero, new Vector2(55, 55));
+
+        var ps = pause.GetComponent<ArcadePauseScore>();
+        if (ps == null) ps = pause.gameObject.AddComponent<ArcadePauseScore>();
+        var pso = new SerializedObject(ps);
+        pso.FindProperty("_heading").objectReferenceValue = heading;
+        pso.FindProperty("_you").objectReferenceValue = discs[0];
+        pso.FindProperty("_cpu").objectReferenceValue = discs[1];
+        pso.FindProperty("_youNumber").objectReferenceValue = numbers[0];
+        pso.FindProperty("_cpuNumber").objectReferenceValue = numbers[1];
+        pso.FindProperty("_ball").objectReferenceValue = ball.rectTransform;
+        SetRects(pso.FindProperty("_dots"), dotRects);
+        pso.FindProperty("_arcHeight").floatValue = 100f;
+        pso.ApplyModifiedPropertiesWithoutUndo();
 
         var buttons = pause.Find("Buttons");
         StyleColumn(ui, buttons, 120, 372, 720, 24, new[]
         {
-            Col("ResumeButton", true, K.IconPlay, "RESUME"),
-            Col("RestartButton", false, K.IconRestart, "RESTART"),
-            Col("SettingsButton", false, K.IconSettings, "SETTINGS"),
-            Col("MenuButton", false, K.IconBack, "QUIT TO MENU"),
+            Col("ResumeButton", true, "RESUME"),
+            Col("RestartButton", false, "RESTART"),
+            Col("SettingsButton", false, "SETTINGS"),
+            Col("MenuButton", false, "QUIT TO MENU"),
         });
 
         // Entrance: the title drops in, then the buttons slide in one after another.
@@ -349,8 +519,8 @@ public static class ArcadeSkin
         var buttons = card.Find("Buttons");
         StyleColumn(ui, buttons, 1176, 672, 660, 24, new[]
         {
-            Col("RematchButton", true, K.IconRestart, "REMATCH"),
-            Col("MenuButton", false, K.IconBack, "MENU"),
+            Col("RematchButton", true, "REMATCH"),
+            Col("MenuButton", false, "MENU"),
         });
 
         var results = art.gameObject.GetComponent<ArcadeResultScreen>();
@@ -384,7 +554,7 @@ public static class ArcadeSkin
         so.FindProperty("_winTitleColor").colorValue = Color.white;
         so.FindProperty("_loseTitleColor").colorValue = Color.white;
         so.FindProperty("_winTitleText").stringValue = "<color=#FFC93C>YOU</color>\n<color=#FF5A4F>WIN!</color>";
-        so.FindProperty("_loseTitleText").stringValue = "<color=#FFC93C>YOU</color>\n<color=#2FD8E0>LOSE</color>";
+        so.FindProperty("_loseTitleText").stringValue = "<color=#FFC93C>YOU</color>\n<color=#8FBFFF>LOSE</color>";
         so.ApplyModifiedPropertiesWithoutUndo();
     }
 
@@ -462,9 +632,9 @@ public static class ArcadeSkin
 
     // ================================================================== buttons
 
-    struct ColumnItem { public string name; public bool primary; public Sprite icon; public string label; }
-    static ColumnItem Col(string name, bool primary, Sprite icon, string label) =>
-        new ColumnItem { name = name, primary = primary, icon = icon, label = label };
+    struct ColumnItem { public string name; public bool primary; public string label; }
+    static ColumnItem Col(string name, bool primary, string label) =>
+        new ColumnItem { name = name, primary = primary, label = label };
 
     // A left-aligned stack of buttons. Layout groups on the container are turned off: every
     // button is placed in canvas space so the column looks the same on any resolution.
@@ -481,14 +651,14 @@ public static class ArcadeSkin
             if (group == null) continue;
             var h = item.primary ? PrimaryH : SecondaryH;
             Place(group, C, C, new Vector2(0f, 0.5f), Vector2.zero, new Vector2(width, h));
-            StylePill(group, item.primary, item.icon, width, h, item.label);
+            StylePill(group, item.primary, width, h, item.label);
             PlaceAtCanvas(canvas, (RectTransform)group, x, y + h * 0.5f);
             y += h + gap;
         }
     }
 
     // group = the object holding "Border" + the Button face. A width/height of 0 keeps the existing rect.
-    static void StylePill(Transform group, bool primary, Sprite icon, float width, float height, string label = null)
+    static void StylePill(Transform group, bool primary, float width, float height, string label = null)
     {
         var button = group.GetComponentInChildren<Button>(true);
         if (button == null) return;
@@ -511,30 +681,29 @@ public static class ArcadeSkin
         img.raycastTarget = true;
         DeleteChild(face, "Handle");       // left by an earlier version
 
-        var iconImg = face.Find("Icon");
-        if (icon != null)
+        // Pills are text only. Earlier runs added icons; remove those, and hide any other icon the button had.
+        for (var i = face.childCount - 1; i >= 0; i--)
         {
-            var im = NewImage("Icon", face);
-            im.sprite = icon; im.type = Image.Type.Simple; im.preserveAspect = true;
-            im.color = primary ? Night : Cyan;
-            var s = h * 0.46f;
-            Place(im.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), C, new Vector2(h * 0.62f, 0), new Vector2(s, s));
-            im.gameObject.SetActive(true);
+            var child = face.GetChild(i);
+            if (child.name != "Icon") continue;
+            var go = child.gameObject;
+            var im = child.GetComponent<Image>();
+            var added = im != null && (im.sprite == K.IconPlay || im.sprite == K.IconRestart || im.sprite == K.IconSettings || im.sprite == K.IconBack);
+            if (added && (!PrefabUtility.IsPartOfPrefabInstance(go) || PrefabUtility.IsAddedGameObjectOverride(go))) Object.DestroyImmediate(go);
+            else go.SetActive(false);
         }
-        else if (iconImg != null) iconImg.gameObject.SetActive(false);
 
         var text = face.GetComponentInChildren<TMP_Text>(true);
         if (text != null)
         {
-            var hasIcon = icon != null;
             text.rectTransform.anchorMin = Vector2.zero;
             text.rectTransform.anchorMax = Vector2.one;
             text.rectTransform.pivot = new Vector2(0.5f, 0.5f);
-            text.rectTransform.offsetMin = new Vector2(hasIcon ? h * 1.1f : 24f, 4f);
+            text.rectTransform.offsetMin = new Vector2(24f, 4f);
             text.rectTransform.offsetMax = new Vector2(-24f, -4f);
             if (primary) T(text, Night, 72, label, K.Display, 0f);
             else T(text, Lilac, 45, label, K.Label, 6f);
-            text.alignment = hasIcon ? TextAlignmentOptions.MidlineLeft : TextAlignmentOptions.Center;
+            text.alignment = TextAlignmentOptions.Center;
             text.enableWordWrapping = false;
             text.overflowMode = TextOverflowModes.Overflow;
         }
@@ -670,7 +839,7 @@ public static class ArcadeSkin
         var settingsText = NewText("Label", settings);
         Stretch(settingsText.rectTransform, 0, 0, 0, 0);
         T(settingsText, Sun, 132, "SETTINGS", K.Display, 0f);
-        settingsText.alignment = TextAlignmentOptions.Center;
+        settingsText.alignment = TextAlignmentOptions.MidlineLeft;
         settingsText.enableWordWrapping = false;
         settings.GetComponent<RectTransform>().sizeDelta = new Vector2(900, 170);
 
@@ -686,9 +855,8 @@ public static class ArcadeSkin
         foreach (Transform child in preview)
             if (child.name.StartsWith("Confetti") && child.GetComponent<Image>() != null)
                 child.GetComponent<Image>().enabled = false;
-        ((RectTransform)preview).localScale = new Vector3(0.64f, 0.64f, 1f);   // leaves air above "SKIN COLOR"
-        var ring = preview.Find("Border").GetComponent<Image>();
-        ring.sprite = K.Disc; ring.type = Image.Type.Simple; ring.color = Coral; ring.enabled = true;
+        var ring = preview.Find("Border") != null ? preview.Find("Border").GetComponent<Image>() : null;     // the ring is optional
+        if (ring != null) { ring.sprite = K.Disc; ring.type = Image.Type.Simple; ring.color = Coral; ring.enabled = true; }
         Stretch(preview.Find("Body").GetComponent<RectTransform>(), 12, 12, 12, 12);
         var previewFace = preview.Find("Face");
         if (previewFace != null) Stretch(previewFace.GetComponent<RectTransform>(), 16, 16, 16, 16);
@@ -697,11 +865,11 @@ public static class ArcadeSkin
         {
             var t = avatar.Find(labelName);
             var tmp = t.GetComponent<TMP_Text>();
-            T(tmp, Lilac, 39, null, K.Label, 6f);
+            T(tmp, Lilac, 33, null, K.Label, 6f);
             tmp.alignment = TextAlignmentOptions.MidlineLeft;
             tmp.enableWordWrapping = false;
             var rt = tmp.rectTransform;
-            rt.sizeDelta = new Vector2(300, 50);
+            rt.sizeDelta = new Vector2(400, 50);
         }
 
         foreach (var scrollName in new[] { "Skin Scroll View", "Face Scroll View" })
@@ -721,14 +889,19 @@ public static class ArcadeSkin
             }
         }
 
-        StylePill(panel.Find("BackButton"), false, K.IconBack, 0, 0, "BACK");
-        StylePill(panel.Find("ApplyButton"), true, null, 0, 0, "APPLY");
+        StylePill(panel.Find("BackButton"), false, 0, 0, "BACK");
+        // Changes are saved the moment they are made, so there is nothing left to "apply".
+        var applyBtn = panel.Find("ApplyButton");
+        if (applyBtn != null) applyBtn.gameObject.SetActive(false);
+
+        LayoutOptions(panel, audio, avatar, preview);
+        StyleOptionsLife(screen, avatar, preview);
 
         // Entrance: the columns rise one after another. Only pieces that are not placed by a layout group.
         var st = screen.gameObject.GetComponent<ArcadeStagger>();
         if (st == null) st = screen.gameObject.AddComponent<ArcadeStagger>();
         var picks = new List<RectTransform>(); var froms = new List<Vector2>();
-        foreach (var n in new[] { "AvatarColumn", "AudioColumn", "BackButton", "ApplyButton" })
+        foreach (var n in new[] { "AvatarColumn", "AudioColumn", "BackButton" })
         {
             var t = panel.Find(n) as RectTransform;
             if (t == null) continue;
@@ -741,6 +914,81 @@ public static class ArcadeSkin
         sitems.arraySize = picks.Count;
         for (var i = 0; i < picks.Count; i++) SetItem(sitems.GetArrayElementAtIndex(i), picks[i], froms[i]);
         sso.ApplyModifiedPropertiesWithoutUndo();
+    }
+
+    // Motion for the options screen: living avatar, one sliding selector ring per swatch row, slider handles.
+    static void StyleOptionsLife(Transform screen, Transform avatar, Transform preview)
+    {
+        var menu = screen.GetComponentInChildren<OptionsMenu>(true);
+
+        // Avatar preview.
+        var fx = preview.GetComponent<AvatarPreviewFx>();
+        if (fx == null) fx = preview.gameObject.AddComponent<AvatarPreviewFx>();
+        var fxo = new SerializedObject(fx);
+        // The face is not necessarily called "Face": take the images the options menu itself already drives.
+        Image bodyImg = preview.Find("Body")?.GetComponent<Image>(), faceImg = null;
+        if (menu != null)
+        {
+            var po = new SerializedObject(menu);
+            bodyImg = po.FindProperty("_previewBody").objectReferenceValue as Image ?? bodyImg;
+            faceImg = po.FindProperty("_previewFace").objectReferenceValue as Image;
+        }
+        fxo.FindProperty("_body").objectReferenceValue = bodyImg;
+        fxo.FindProperty("_face").objectReferenceValue = faceImg;
+        fxo.ApplyModifiedPropertiesWithoutUndo();
+        if (menu != null)
+        {
+            var mo = new SerializedObject(menu);
+            mo.FindProperty("_previewFx").objectReferenceValue = fx;
+            mo.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        // One round selector ring that slides, instead of a ring per swatch.
+        foreach (var group in avatar.GetComponentsInChildren<OptionSwatchGroup>(true))
+        {
+            var go2 = new SerializedObject(group);
+            var container = go2.FindProperty("_container").objectReferenceValue as Transform ?? group.transform;
+
+            // The swatch prefab's own ring sprite is gone (it showed as a red square): give every slot a proper
+            // ring and keep it hidden; the single Selector below is what the player sees.
+            RectTransform slot = null;
+            foreach (Transform child in container)
+            {
+                var slotImg = child.GetComponent<Image>();
+                if (slotImg == null || child.name == "Selector") continue;
+                slotImg.sprite = K.Ring; slotImg.type = Image.Type.Simple; slotImg.color = Sun; slotImg.enabled = false;
+                if (slot == null) slot = slotImg.rectTransform;
+            }
+            if (slot == null) continue;
+            slot.sizeDelta = new Vector2(107f, 107f);
+
+            // Reuse the ring if the swatch prefab already carries one (a scene instance cannot delete it): two would show.
+            var existing = container.Find("Selector");
+            var sel = existing != null ? existing.gameObject : new GameObject("Selector", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            if (sel.GetComponent<Image>() == null) sel.AddComponent<Image>();
+            if (sel.GetComponent<LayoutElement>() == null) sel.AddComponent<LayoutElement>();
+            var rt = (RectTransform)sel.transform;
+            rt.SetParent(container, false);
+            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f); rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.sizeDelta = new Vector2(107f, 107f);
+            sel.GetComponent<LayoutElement>().ignoreLayout = true;
+            var img2 = sel.GetComponent<Image>();
+            img2.sprite = K.Ring; img2.type = Image.Type.Simple; img2.preserveAspect = true;
+            img2.color = Sun; img2.raycastTarget = false;
+            rt.SetAsLastSibling();
+            go2.FindProperty("_selector").objectReferenceValue = rt;
+            go2.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        // Slider handles swell while held; the SFX slider also plays a ball hit when released.
+        foreach (var slider in screen.GetComponentsInChildren<Slider>(true))
+        {
+            var feel = slider.GetComponent<SliderFeel>();
+            if (feel == null) feel = slider.gameObject.AddComponent<SliderFeel>();
+            var so = new SerializedObject(feel);
+            so.FindProperty("_soundOnRelease").boolValue = slider.transform.parent != null && slider.transform.parent.name.StartsWith("SFX");
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
     }
 
     static void StyleHeader(Transform header, string text)
@@ -762,9 +1010,9 @@ public static class ArcadeSkin
         var lr = label.rectTransform;
         lr.anchorMin = lr.anchorMax = new Vector2(0, 1);
         lr.pivot = new Vector2(0, 1);
-        lr.anchoredPosition = new Vector2(22, -12);
+        lr.anchoredPosition = new Vector2(0, 0);
         lr.sizeDelta = new Vector2(440, 50);
-        T(label, Lilac, 39, null, K.Label, 6f);
+        T(label, Lilac, 36, null, K.Label, 5f);
         label.alignment = TextAlignmentOptions.MidlineLeft;
         label.enableWordWrapping = false;
 
@@ -773,33 +1021,232 @@ public static class ArcadeSkin
 
         var slider = row.Find("Slider");
         var sr = (RectTransform)slider;
-        sr.anchorMin = sr.anchorMax = new Vector2(0.5f, 0.5f);
+        sr.anchorMin = new Vector2(0f, 0f); sr.anchorMax = new Vector2(1f, 0f);    // as wide as the row
         sr.pivot = new Vector2(0.5f, 0.5f);
-        sr.anchoredPosition = new Vector2(0, -26);
-        sr.sizeDelta = new Vector2(430, 36);
+        sr.anchoredPosition = new Vector2(0, 28);
+        sr.sizeDelta = new Vector2(0, 24);
 
         var back = slider.Find("Background").GetComponent<Image>();
-        PillImage(back, Violet, 36f);
+        PillImage(back, Violet, 24f);
 
         var fillArea = (RectTransform)slider.Find("Fill Area");
         fillArea.offsetMin = new Vector2(0, 0);
         fillArea.offsetMax = new Vector2(0, 0);
         var fill = fillArea.Find("Fill").GetComponent<Image>();
-        PillImage(fill, Coral, 36f);
+        PillImage(fill, Coral, 24f);
 
         var slide = (RectTransform)slider.Find("Handle Slide Area");
-        slide.offsetMin = new Vector2(30, 0);
-        slide.offsetMax = new Vector2(-30, 0);
+        slide.offsetMin = new Vector2(27, 0);
+        slide.offsetMax = new Vector2(-27, 0);
         var handle = slide.Find("Handle");
         var hImg = handle.GetComponent<Image>();
         hImg.sprite = K.Disc; hImg.type = Image.Type.Simple; hImg.color = Sun; hImg.enabled = true;
         var hr = (RectTransform)handle;
         hr.anchorMin = new Vector2(hr.anchorMin.x, 0f);
         hr.anchorMax = new Vector2(hr.anchorMax.x, 1f);
-        hr.sizeDelta = new Vector2(60, 60f - 36f); // Slider stretches the handle over its 36 px area
+        hr.sizeDelta = new Vector2(54, 54f - 24f); // Slider stretches the handle over its 24 px area
+
+        // "70%" at the right end of the label line.
+        var oldPct = row.Find("Percent");
+        if (oldPct != null) Object.DestroyImmediate(oldPct.gameObject);
+        var pct = NewText("Percent", row);
+        T(pct, Lilac, 36, "100%", K.Label, 3f);
+        pct.alignment = TextAlignmentOptions.TopRight;
+        pct.enableWordWrapping = false;
+        pct.raycastTarget = false;
+        var pr = pct.rectTransform;
+        pr.anchorMin = pr.anchorMax = new Vector2(1, 1); pr.pivot = new Vector2(1, 1);
+        pr.anchoredPosition = Vector2.zero; pr.sizeDelta = new Vector2(220, 50);
+        var sp = pct.gameObject.AddComponent<SliderPercent>();
+        var spo = new SerializedObject(sp);
+        spo.FindProperty("_slider").objectReferenceValue = slider.GetComponent<Slider>();
+        spo.FindProperty("_text").objectReferenceValue = pct;
+        spo.ApplyModifiedPropertiesWithoutUndo();
+    }
+
+    // Canvas-pixel placement for a child of a full-screen parent: anchors at the point, so it holds at any size.
+    static void AtCanvas(RectTransform rt, float x, float y, Vector2 pivot, Vector2 size)
+    {
+        rt.anchorMin = rt.anchorMax = new Vector2(x / 1920f, 1f - y / 1080f);
+        rt.pivot = pivot;
+        rt.anchoredPosition = Vector2.zero;
+        rt.sizeDelta = size;
+    }
+
+    static void FullScreen(RectTransform rt)
+    {
+        rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
+    }
+
+    // The settings layout: title top-left, audio on the left, avatar on the right, all with room to breathe.
+    static void LayoutOptions(Transform panel, Transform audio, Transform avatar, Transform preview)
+    {
+        var left = new Vector2(0f, 0.5f); var mid = new Vector2(0.5f, 0.5f);
+        FullScreen((RectTransform)panel);
+        FullScreen((RectTransform)audio);
+        FullScreen((RectTransform)avatar);
+        AtCanvas((RectTransform)panel.Find("Settings"), 117, 137, left, new Vector2(900, 170));
+
+        // Audio
+        AtCanvas((RectTransform)audio.Find("Header"), 125, 304, left, new Vector2(420, 70));
+        var sliders = (RectTransform)audio.Find("Sliders");
+        FullScreen(sliders);
+        var vlg = sliders.GetComponent<VerticalLayoutGroup>();
+        if (vlg != null) vlg.enabled = false;
+        var rowY = new[] { 426f, 598f, 773f };
+        var rowNames = new[] { "MasterVolumeRow", "MusicVolumeRow", "SFXVolumeRow" };
+        for (var i = 0; i < 3; i++)
+        {
+            var row = (RectTransform)sliders.Find(rowNames[i]);
+            if (row != null) AtCanvas(row, 125, rowY[i], left, new Vector2(680, 120));
+        }
+
+        // Avatar
+        AtCanvas((RectTransform)avatar.Find("Header"), 1088, 304, left, new Vector2(420, 70));
+        AtCanvas((RectTransform)preview, 1444, 468, mid, new Vector2(180, 180));
+        preview.localScale = new Vector3(1.256f, 1.256f, 1f);
+        AtCanvas((RectTransform)avatar.Find("Skin Text"), 1088, 620, left, new Vector2(400, 50));
+        AtCanvas((RectTransform)avatar.Find("Expression Text"), 1088, 785, left, new Vector2(400, 50));
+
+        const float slot = 107f, gap = 16f, viewW = 734f;
+        // Five whole swatches a page, centred, with the neighbours peeking in at the sides under a soft edge.
+        const int sidePad = (int)((viewW - (5f * slot + 4f * gap)) * 0.5f);
+        var edge = EdgeFadeSprite();
+        var rows = new[] { ("Skin Scroll View", 690f), ("Face Scroll View", 856f) };
+        foreach (var (scrollName, y) in rows)
+        {
+            var scroll = (RectTransform)avatar.Find(scrollName);
+            AtCanvas(scroll, 1088, y, left, new Vector2(viewW, 120));
+            var track = scroll.GetComponent<Image>(); if (track != null) track.enabled = false;    // no pill track behind the row
+            var viewport = (RectTransform)scroll.Find("Viewport");
+            viewport.anchorMin = Vector2.zero; viewport.anchorMax = Vector2.one;
+            viewport.offsetMin = Vector2.zero; viewport.offsetMax = Vector2.zero;
+
+            var content = (RectTransform)viewport.Find("Content");
+            var hlg = content.GetComponent<HorizontalLayoutGroup>();
+            if (hlg != null)
+            {
+                hlg.spacing = gap; hlg.padding = new RectOffset(sidePad, sidePad, 0, 0);
+                hlg.childAlignment = TextAnchor.MiddleLeft;
+                hlg.childControlWidth = true; hlg.childControlHeight = true;
+                hlg.childForceExpandWidth = false; hlg.childForceExpandHeight = false;
+            }
+            content.sizeDelta = new Vector2(content.sizeDelta.x, 120f);
+            foreach (Transform child in content)
+            {
+                if (child.name == "Selector") continue;
+                var le = child.GetComponent<LayoutElement>();
+                if (le == null) le = child.gameObject.AddComponent<LayoutElement>();
+                le.minWidth = le.preferredWidth = slot; le.minHeight = le.preferredHeight = slot;
+                var fill = child.Find("Image") as RectTransform;
+                if (fill != null) fill.sizeDelta = new Vector2(-27f, -27f);              // an 80 px face inside the 107 px slot
+            }
+
+            // Arrows: only visible when the row has more than fits.
+            var sr = scroll.GetComponent<ScrollRect>();
+            Button MakeArrow(string name, float x, bool flip)
+            {
+                var kept = RemoveCopies(avatar, scrollName + " " + name);
+                if (kept != null) return kept.GetComponent<Button>();        // inherited from the prefab, already skinned
+                var go = new GameObject(scrollName + " " + name, typeof(RectTransform), typeof(Image), typeof(Button), typeof(UIPressFeedback));
+                var rt = (RectTransform)go.transform;
+                rt.SetParent(avatar, false);
+                AtCanvas(rt, x, y, mid, new Vector2(84, 84));            // a roomy hit area around a 56 px arrow
+                var hit = go.GetComponent<Image>(); hit.sprite = K.Solid; hit.color = new Color(1, 1, 1, 0);
+                var iconGo = new GameObject("Icon", typeof(RectTransform));
+                var ir = (RectTransform)iconGo.transform; ir.SetParent(rt, false);
+                ir.anchorMin = ir.anchorMax = mid; ir.pivot = mid; ir.sizeDelta = new Vector2(56, 56);
+                var glyph = new GameObject("Glyph", typeof(RectTransform), typeof(Image));
+                var gr = (RectTransform)glyph.transform; gr.SetParent(ir, false);
+                gr.anchorMin = Vector2.zero; gr.anchorMax = Vector2.one; gr.offsetMin = gr.offsetMax = Vector2.zero;
+                if (flip) gr.localScale = new Vector3(-1f, 1f, 1f);       // the press feedback owns the Icon's scale, so the glyph carries the flip
+                var img = glyph.GetComponent<Image>();
+                img.sprite = K.IconBack; img.preserveAspect = true; img.color = Cyan; img.raycastTarget = false;
+                var btn = go.GetComponent<Button>(); btn.targetGraphic = hit; btn.transition = Selectable.Transition.None;
+                var pf = go.GetComponent<UIPressFeedback>();
+                var pfo = new SerializedObject(pf);
+                pfo.FindProperty("_visual").objectReferenceValue = ir;
+                pfo.ApplyModifiedPropertiesWithoutUndo();
+                return btn;
+            }
+            var bl = MakeArrow("Left", 1088 - 44, false);
+            var br = MakeArrow("Right", 1088 + viewW + 44, true);
+            GameObject Fade(string name, bool right)
+            {
+                var kept = RemoveCopies(scroll, name);
+                if (kept != null) return kept.gameObject;
+                var f = NewImage(name, scroll);
+                f.sprite = edge; f.type = Image.Type.Simple; f.preserveAspect = false; f.color = Night; f.raycastTarget = false;
+                var x = right ? 1f : 0f;
+                Place(f.rectTransform, new Vector2(x, 0.5f), new Vector2(x, 0.5f), new Vector2(0f, 0.5f), Vector2.zero, new Vector2(sidePad + 8f, 90f));    // swatch height, clear of the label above
+                f.rectTransform.localScale = new Vector3(right ? -1f : 1f, 1f, 1f);     // mirrored about its outer edge
+                f.transform.SetAsLastSibling();
+                return f.gameObject;
+            }
+            var fadeLeft = Fade("FadeLeft", false);
+            var fadeRight = Fade("FadeRight", true);
+
+            var pager = scroll.GetComponent<SwatchPager>();
+            if (pager == null) pager = scroll.gameObject.AddComponent<SwatchPager>();
+            var po = new SerializedObject(pager);
+            po.FindProperty("_scroll").objectReferenceValue = sr;
+            po.FindProperty("_group").objectReferenceValue = content.GetComponent<OptionSwatchGroup>();
+            po.FindProperty("_left").objectReferenceValue = bl;
+            po.FindProperty("_right").objectReferenceValue = br;
+            po.FindProperty("_leftFade").objectReferenceValue = fadeLeft;
+            po.FindProperty("_rightFade").objectReferenceValue = fadeRight;
+            po.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        // Back: bottom-left, nothing at the right now that Apply is gone.
+        var back = (RectTransform)panel.Find("BackButton");
+        AtCanvas(back, 115, 974, left, new Vector2(300, 100));
     }
 
     // ================================================================ helpers
+
+    // Removes every child with this name that this object owns, however many earlier runs left behind. A child
+    // inherited from the prefab cannot be removed from an instance; it is returned so the caller can use it.
+    static Transform RemoveCopies(Transform parent, string name)
+    {
+        Transform inherited = null;
+        for (var i = parent.childCount - 1; i >= 0; i--)
+        {
+            var child = parent.GetChild(i);
+            if (child.name != name) continue;
+            var go = child.gameObject;
+            if (PrefabUtility.IsPartOfPrefabInstance(go) && !PrefabUtility.IsAddedGameObjectOverride(go)) inherited = child;
+            else Object.DestroyImmediate(go);
+        }
+        return inherited;
+    }
+
+    // White, opaque on the left and clear on the right; tinted with the background colour where it is used.
+    static Sprite EdgeFadeSprite()
+    {
+        const string path = "Assets/Art/UI/Arcade/EdgeFade.png";
+        const int w = 128, h = 8;
+        var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+        for (var x = 0; x < w; x++)
+        {
+            var t = Mathf.InverseLerp(0.15f, 1f, x / (w - 1f));
+            var a = 1f - t * t * (3f - 2f * t);
+            for (var y = 0; y < h; y++) tex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
+        }
+        System.IO.File.WriteAllBytes(path, tex.EncodeToPNG());
+        Object.DestroyImmediate(tex);
+        AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+        var imp = (TextureImporter)AssetImporter.GetAtPath(path);
+        imp.textureType = TextureImporterType.Sprite;
+        imp.spriteImportMode = SpriteImportMode.Single;
+        imp.alphaIsTransparency = true;
+        imp.mipmapEnabled = false;
+        imp.wrapMode = TextureWrapMode.Clamp;
+        imp.textureCompression = TextureImporterCompression.Uncompressed;
+        imp.SaveAndReimport();
+        return AssetDatabase.LoadAssetAtPath<Sprite>(path);
+    }
 
     static TextMeshProUGUI LogoWord(Transform parent, string name, string text, Color color)
     {
@@ -933,10 +1380,125 @@ public static class ArcadeSkin
 
     // ----- ball and trail colours (materials only)
 
+    // Colours the game scripts carry in their own fields (hit flashes, landing marker, serve pill):
+    // they were a red, a blue and a green that belong to no other screen.
+    static void TintGameColors()
+    {
+        var ballPath = "Assets/Prefabs/Ball.prefab";
+        var root = PrefabUtility.LoadPrefabContents(ballPath);
+        try
+        {
+            var ctl = root.GetComponentInChildren<BallController>(true);
+            if (ctl != null)
+            {
+                var so = new SerializedObject(ctl);
+                void Set(string n, Color c) { var p = so.FindProperty(n); if (p != null) p.colorValue = c; }
+                Set("_playerHitColor", Coral);
+                Set("_aiHitColor", Cyan);
+                Set("_landingMarkerColor", new Color(Cyan.r, Cyan.g, Cyan.b, 0.8f));
+                Set("_landingAlignedColor", new Color(Sun.r, Sun.g, Sun.b, 0.9f));
+                so.ApplyModifiedPropertiesWithoutUndo();
+                PrefabUtility.SaveAsPrefabAsset(root, ballPath);
+            }
+        }
+        finally { PrefabUtility.UnloadPrefabContents(root); }
+    }
+
+    // The opponent's paddle shares the table's atlas, so its colour only appeared in Play Mode. A flat
+    // cyan material of its own (like the player's coral one) looks the same in the editor and in the game.
+    static void GiveBluePaddleItsOwnMaterial()
+    {
+        const string red = "Assets/Art/Materials/RedPaddle_Mat.mat", blue = "Assets/Art/Materials/BluePaddle_Mat.mat";
+        if (AssetDatabase.LoadAssetAtPath<Material>(blue) == null) AssetDatabase.CopyAsset(red, blue);
+        var m = AssetDatabase.LoadAssetAtPath<Material>(blue);
+        if (m == null) return;
+        if (m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", null);
+        if (m.HasProperty("_MainTex")) m.SetTexture("_MainTex", null);
+        var c = new Color(Cyan.r, Cyan.g, Cyan.b, 1f);
+        if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+        if (m.HasProperty("_Color")) m.SetColor("_Color", c);
+        EditorUtility.SetDirty(m);
+        foreach (var r in Object.FindObjectsOfType<Renderer>(true))
+            if (r.gameObject.name == "Blue paddle") r.sharedMaterial = m;
+    }
+
+    // PaletteSkin recolours the table only while playing, so in the editor (and in any view that is not
+    // running that script) the table kept the original blue atlas. Bake the same colours into a real texture
+    // and point the shared toon material at it, so the table is violet everywhere.
+    static void BakeTableAtlas()
+    {
+        const string matPath = "Assets/Art/Materials/Toon/Toon_Atlas.mat";
+        const string pngPath = "Assets/Art/Materials/Toon/TableAtlas_Violet.png";
+        var mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+        if (mat == null) return;
+        var current = mat.HasProperty("_BaseMap") ? mat.GetTexture("_BaseMap") : null;
+        if (current == null || current.name != "low poly vhs textures 2") current = FindOriginalAtlas();
+        if (current == null) return;
+
+        var go = new GameObject("PaletteBake") { hideFlags = HideFlags.HideAndDontSave };
+        try
+        {
+            var skin = go.AddComponent<PaletteSkin>();
+            var baked = skin.Bake(current);
+            System.IO.File.WriteAllBytes(pngPath, baked.EncodeToPNG());
+            Object.DestroyImmediate(baked);
+        }
+        finally { Object.DestroyImmediate(go); }
+
+        AssetDatabase.ImportAsset(pngPath, ImportAssetOptions.ForceUpdate);
+        var imp = (TextureImporter)AssetImporter.GetAtPath(pngPath);
+        imp.mipmapEnabled = false;
+        imp.wrapMode = TextureWrapMode.Clamp;
+        imp.filterMode = FilterMode.Bilinear;
+        imp.textureCompression = TextureImporterCompression.Uncompressed;
+        imp.SaveAndReimport();
+        var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(pngPath);
+        if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", tex);
+        if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", tex);
+        EditorUtility.SetDirty(mat);
+    }
+
+    static Texture FindOriginalAtlas()
+    {
+        foreach (var g in AssetDatabase.FindAssets("\"low poly vhs textures 2\" t:Texture2D"))
+        {
+            var t = AssetDatabase.LoadAssetAtPath<Texture>(AssetDatabase.GUIDToAssetPath(g));
+            if (t != null && t.name == "low poly vhs textures 2") return t;
+        }
+        return null;
+    }
+
     static void TintGameMaterials()
     {
+        BakeTableAtlas();
+        TintGameColors();
         TintMaterial("Assets/Art/Materials/Toon/Toon_Ball.mat", Sun, 1f);
+        // The shared toon material was warm (cream light, brown shadow): that greyed the violet table.
+        // Make it a neutral white light with a cool violet shadow, so the swatch colours read as painted.
+        var atlas = AssetDatabase.LoadAssetAtPath<Material>("Assets/Art/Materials/Toon/Toon_Atlas.mat");
+        if (atlas != null)
+        {
+            atlas.SetColor("_LitColor", Color.white);
+            atlas.SetColor("_ShadowColor", H("CDB0F4").linear);
+            atlas.SetColor("_AmbientColor", H("1A1040").linear);
+            atlas.SetColor("_RimColor", H("1A1040").linear);
+            EditorUtility.SetDirty(atlas);
+        }
         TintMaterial("Assets/Art/Materials/BallTrail_Mat.mat", Cyan, 0.5f);
+
+        // Every toon material shared the same warm lighting (cream light, brown shadow and ambient), which
+        // muddied the coral paddle and the yellow ball into brown-reds. One cool, neutral set for all of them.
+        foreach (var p in new[] { "Assets/Art/Materials/RedPaddle_Mat.mat", "Assets/Art/Materials/BluePaddle_Mat.mat", "Assets/Art/Materials/Toon/Toon_Ball.mat",
+                                  "Assets/Art/Materials/Floor_Mat.mat", "Assets/Art/Materials/Wall_Mat.mat" })
+        {
+            var m = AssetDatabase.LoadAssetAtPath<Material>(p);
+            if (m == null) continue;
+            if (m.HasProperty("_LitColor")) m.SetColor("_LitColor", Color.white);
+            if (m.HasProperty("_ShadowColor")) m.SetColor("_ShadowColor", H("CDBDF2").linear);
+            if (m.HasProperty("_AmbientColor")) m.SetColor("_AmbientColor", H("1A1040").linear);
+            if (m.HasProperty("_RimColor")) m.SetColor("_RimColor", H("1A1040").linear);
+            EditorUtility.SetDirty(m);
+        }
         var red = AssetDatabase.LoadAssetAtPath<Material>("Assets/Art/Materials/RedPaddle_Mat.mat");
         if (red != null)
         {

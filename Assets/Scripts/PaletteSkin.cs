@@ -39,13 +39,19 @@ public class PaletteSkin : MonoBehaviour
         MakeOverride("Lines mid",       7, 1, "8E80C9"),
         MakeOverride("Lines dark",      7, 2, "3D2C85"),
 
-        MakeOverride("Table top",       3, 0, "4A32B0"),
-        MakeOverride("Table mid",       3, 1, "4A32B0"),
-        MakeOverride("Table edge",      3, 2, "3B2A82"),
+        // Flat arcade table: violet top, a dark slab and legs that melt into the background,
+        // a quiet lilac line and a bright net.
+        MakeOverride("Table top",       3, 0, "9157DC"),
+        MakeOverride("Table mid",       3, 1, "9157DC"),
+        MakeOverride("Table edge",      3, 2, "6A38B4"),
+        MakeOverride("Slab and legs",   7, 3, "4A2582"),
+        MakeOverride("Border and centre line", 7, 4, "E2CDFF"),
+        MakeOverride("Net",             7, 5, "F4EFFA"),
+        MakeOverride("Opponent paddle body", 6, 3, "8FBFFF"),
 
         // Opponent paddle: blue -> deep indigo, so it stays cool/"AI coloured"
         // but separates from the now-blue table.
-        MakeOverride("AI paddle light", 4, 0, "2FD8E0"),
+        MakeOverride("AI paddle light", 4, 0, "8FBFFF"),
         MakeOverride("AI paddle mid",   4, 1, "25B9C0"),
         MakeOverride("AI paddle dark",  4, 2, "1A8F96"),
 
@@ -117,6 +123,9 @@ public class PaletteSkin : MonoBehaviour
         Destroy(read);
         return pixels;
     }
+
+    /// <summary>Editor tooling: the recoloured atlas, so it can be saved as a real texture.</summary>
+    public Texture2D Bake(Texture source) => BuildAtlas(source);
 
     private Texture2D BuildAtlas(Texture source)
     {

@@ -25,7 +25,7 @@ Material:
     serializedVersion: 3
     m_TexEnvs:
     - _BaseMap:
-        m_Texture: {fileID: 2800000, guid: b59e861aa2d74d84d81ffb3d91717693, type: 3}
+        m_Texture: {fileID: 2800000, guid: f2e659073c2d15f45919b445f3fc57f0, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - unity_Lightmaps:
@@ -59,11 +59,11 @@ Material:
     - _ZWrite: 1
     - _ZWriteControl: 0
     m_Colors:
-    - _AmbientColor: {r: 0.19496846, g: 0.16299923, b: 0.15021154, a: 1}
+    - _AmbientColor: {r: 0.010329823, g: 0.005181517, b: 0.051269468, a: 1}
     - _BaseColor: {r: 1, g: 1, b: 1, a: 1}
-    - _LitColor: {r: 0.91692173, g: 0.81876063, b: 0.6660657, a: 1}
-    - _RimColor: {r: 0.18, g: 0.17, b: 0.15, a: 1}
-    - _ShadowColor: {r: 0.6603774, g: 0.4819735, b: 0.44232818, a: 1}
+    - _LitColor: {r: 1, g: 1, b: 1, a: 1}
+    - _RimColor: {r: 0.010329823, g: 0.005181517, b: 0.051269468, a: 1}
+    - _ShadowColor: {r: 0.6104956, g: 0.4341537, b: 0.90466136, a: 1}
   m_BuildTextureStacks: []
 --- !u!114 &5392063758577855070
 MonoBehaviour:

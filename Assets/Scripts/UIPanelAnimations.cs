@@ -157,6 +157,24 @@ public class UIPanelAnimations : MonoBehaviour
     }
 
     /// <summary>Fades the server announcement in, holds it, fades it back out.</summary>
+    /// <summary>Fades the serve sign in and keeps it there (the start countdown holds it).</summary>
+    public void ShowServerInfoHeld()
+    {
+        if (_serverGroup == null) return;
+        _serverSequence?.Kill();
+        _serverSequence = DOTween.Sequence().SetUpdate(true).Append(_serverGroup.DOFade(1f, _serverFadeInDuration))
+            .OnComplete(() => _serverSequence = null);
+    }
+
+    /// <summary>Fades the serve sign out.</summary>
+    public void HideServerInfo()
+    {
+        if (_serverGroup == null) return;
+        _serverSequence?.Kill();
+        _serverSequence = DOTween.Sequence().SetUpdate(true).Append(_serverGroup.DOFade(0f, _serverFadeOutDuration))
+            .OnComplete(() => _serverSequence = null);
+    }
+
     public void ShowServerInfo()
     {
         if (_serverGroup == null) return;

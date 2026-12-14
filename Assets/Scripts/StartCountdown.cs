@@ -30,6 +30,14 @@ public class StartCountdown : MonoBehaviour
     [Tooltip("Multiplies that native size, to resize every step at once.")]
     [SerializeField] private float _nativeSizeScale = 1f;
 
+    [Header("Bounce (text mode)")]
+    [Tooltip("How high above its resting place each number starts its fall.")]
+    [SerializeField] private float _dropHeight = 300f;
+    [Tooltip("The little hop after the first impact.")]
+    [SerializeField] private float _hopHeight = 44f;
+    [Tooltip("Half the height of a glyph, so a squash stays planted on the 'floor' under the number.")]
+    [SerializeField] private float _glyphHalfHeight = 175f;
+
     [Header("Timing (seconds, per step)")]
     [Tooltip("Waits for the scene wipe to finish before counting.")]
     [SerializeField] private bool _waitForSceneTransition = true;
@@ -55,6 +63,10 @@ public class StartCountdown : MonoBehaviour
     [Tooltip("Fires when 'GO!' has cleared the screen.")]
     public UnityEvent onFinished;
 
+    /// <summary>Raised when the count begins, and when GO! starts to leave (text mode).</summary>
+    public event Action Started;
+    public event Action GoLeaving;
+
     /// <summary>Same as <see cref="onFinished"/>, for wiring from code.</summary>
     public event Action Finished;
 
@@ -72,6 +84,35 @@ public class StartCountdown : MonoBehaviour
     private RectTransform _rect;
     private Sequence _sequence;
 
+    // Pose of the number while it bounces: height above rest, squash scale, opacity.
+    private Vector2 _labelHome;
+    private float _lift, _alpha = 1f;
+    private Vector2 _scale = Vector2.one;
+    private bool _homesCached;
+
+    private void CacheHomes()
+    {
+        if (_homesCached) return;
+        _homesCached = true;
+        if (TextMode) _labelHome = _label.rectTransform.anchoredPosition;
+    }
+
+    private void ApplyPose()
+    {
+        if (!TextMode) return;
+        var rt = _label.rectTransform;
+        // Scaling is about the centre; lifting by the lost half-height keeps the squash sitting on the floor.
+        rt.anchoredPosition = _labelHome + new Vector2(0f, _lift - (1f - _scale.y) * _glyphHalfHeight);
+        rt.localScale = new Vector3(_scale.x, _scale.y, 1f);
+        _label.alpha = _alpha;
+    }
+
+    private void HideAll()
+    {
+        if (_group != null) _group.alpha = 0f;
+        if (TextMode) { _alpha = 0f; ApplyPose(); }
+    }
+
     private void Awake()
     {
         _group = GetComponent<CanvasGroup>();
@@ -81,6 +122,8 @@ public class StartCountdown : MonoBehaviour
         _group.alpha = 0f;
         _group.blocksRaycasts = false;
         _group.interactable = false;
+        CacheHomes();
+        HideAll();
     }
 
     private void OnEnable() => StartCoroutine(PlayWhenReady());
@@ -92,7 +135,7 @@ public class StartCountdown : MonoBehaviour
         _sequence?.Kill();
         _sequence = null;
         IsRunning = false;
-        if (_group != null) _group.alpha = 0f;
+        if (_group != null) HideAll();
     }
 
     private IEnumerator PlayWhenReady()
@@ -114,18 +157,23 @@ public class StartCountdown : MonoBehaviour
 
         _sequence?.Kill();
         IsRunning = true;
-        _group.alpha = 0f;
+        CacheHomes();
+        _group.alpha = TextMode ? 1f : 0f;        // text mode fades the number itself
+        if (TextMode) { _alpha = 0f; ApplyPose(); }
 
         _sequence = DOTween.Sequence()
             .SetUpdate(_useUnscaledTime)      // keeps counting while timeScale is 0
-            .SetId(this)
-            .AppendInterval(_startDelay);
+            .SetId(this);
+        Started?.Invoke();
+
+        _sequence.AppendInterval(_startDelay);
 
         for (var i = 0; i < StepCount; i++)
             AppendStep(_sequence, i, last: i == StepCount - 1);
 
         _sequence.OnComplete(() =>
         {
+            if (TextMode) HideAll();
             IsRunning = false;
             _sequence = null;
             onFinished?.Invoke();
@@ -139,11 +187,66 @@ public class StartCountdown : MonoBehaviour
         _sequence?.Kill();
         _sequence = null;
         IsRunning = false;
-        _group.alpha = 0f;
+        HideAll();
+    }
+
+    private Tween To(Vector2 target, float time, Ease ease) =>
+        DOTween.To(() => _scale, v => { _scale = v; ApplyPose(); }, target, time).SetEase(ease);
+
+    private Tween Lift(float target, float time, Ease ease) =>
+        DOTween.To(() => _lift, v => { _lift = v; ApplyPose(); }, target, time).SetEase(ease);
+
+    // One number: it falls, hits the floor and squashes, hops once, lands again softly and settles.
+    // The same three phases as before (in / hold / out), so the countdown lasts exactly as long as it did.
+    private void AppendBounceStep(Sequence sequence, int index, bool last)
+    {
+        var fall = _popIn * 0.36f; var squash = _popIn * 0.12f; var up = _popIn * 0.20f;
+        var down = _popIn * 0.16f; var settle = _popIn * 0.16f;
+
+        sequence.AppendCallback(() =>
+        {
+            _label.enabled = true;
+            _label.text = _labels[index];
+            _lift = _dropHeight; _alpha = 1f; _scale = new Vector2(0.94f, 1.08f);   // a little stretched while it falls
+            ApplyPose();
+            onStep?.Invoke(null);
+        });
+
+        sequence.Append(Lift(0f, fall, Ease.InQuad));                                // gravity: it speeds up
+        sequence.AppendCallback(() => AudioManager.Play(last ? SoundId.CountdownGo : SoundId.CountdownTick));   // sound on the impact
+        sequence.Append(To(new Vector2(last ? 1.28f : 1.2f, last ? 0.72f : 0.8f), squash, Ease.OutQuad));       // impact
+        sequence.Append(Lift(_hopHeight * (last ? 1.5f : 1f), up, Ease.OutQuad))
+                .Join(To(new Vector2(0.96f, 1.06f), up, Ease.OutQuad));              // rebound, stretching
+        sequence.Append(Lift(0f, down, Ease.InQuad))
+                .Join(To(new Vector2(1.06f, 0.94f), down, Ease.InQuad));             // second, softer landing
+        sequence.Append(To(Vector2.one, settle, Ease.OutBack));                      // recovery
+
+        sequence.AppendInterval(_hold);
+
+        if (last)
+        {
+            // GO! leaves fast and forward: it swells past the camera while the serve line fades with it.
+            sequence.AppendCallback(() => GoLeaving?.Invoke());       // whatever shares the screen leaves with GO!
+            var o = DOTween.Sequence();
+            o.Join(To(new Vector2(2.1f, 2.1f), _popOut, Ease.InQuad));
+            o.Join(Lift(70f, _popOut, Ease.InQuad));
+            o.Join(DOTween.To(() => _alpha, v => { _alpha = v; ApplyPose(); }, 0f, _popOut).SetEase(Ease.InQuad));
+            sequence.Append(o);
+        }
+        else
+        {
+            var o = DOTween.Sequence();
+            o.Join(Lift(36f, _popOut, Ease.InQuad));
+            o.Join(To(new Vector2(0.92f, 1.1f), _popOut, Ease.InQuad));
+            o.Join(DOTween.To(() => _alpha, v => { _alpha = v; ApplyPose(); }, 0f, _popOut).SetEase(Ease.InQuad));
+            sequence.Append(o);
+        }
     }
 
     private void AppendStep(Sequence sequence, int index, bool last)
     {
+        if (TextMode) { AppendBounceStep(sequence, index, last); return; }
+
         var sprite = TextMode || _steps == null || index >= _steps.Length ? null : _steps[index];
 
         // The callback swaps the sprite (or the text), so every step reuses the
